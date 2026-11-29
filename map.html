@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="style.css?v=20261103">
+<link rel="stylesheet" href="style.css?v=20261129">
 </head>
 <body>
 
@@ -30,7 +30,7 @@
   </div>
 </header>
 
-<main class="wrap layout layout-wide">
+<main class="wrap layout layout-wide has-split">
 
   <!-- 左の列: 地図と一覧（パソコンでは この列だけで上下に動く） -->
   <div class="main-col">
@@ -86,6 +86,7 @@
   </div>
 
   <!-- 集計・料金 -->
+  <div class="split-bar" id="splitBar" role="separator" aria-orientation="vertical" aria-label="右の欄の幅（左右にドラッグ・矢印キーで変える／ダブルクリックで元に戻す）" title="ドラッグで右の欄の幅を変えられます（ダブルクリックで元の幅）" tabindex="0"><span></span></div>
   <aside class="side">
     <section class="card summary" aria-live="polite">
       <div class="sum-row">
@@ -208,5 +209,6 @@
 <script src="guide.js?v=20261103"></script>
 <script src="map-adapter.js?v=20261103"></script>
 <script src="map-app.js?v=20261103"></script>
+<script src="split.js?v=20261129"></script>
 </body>
 </html>

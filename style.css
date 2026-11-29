@@ -405,3 +405,15 @@ tbody tr.selected { background: #FFEDD5; }
 .unit-auto:hover { border-color: var(--orange); color: var(--orange-dark); }
 .unit-size-line dd { display: flex; align-items: center; gap: 2px; }
 .unit-note { color: var(--orange-dark); }
+
+/* 右の欄の幅を変える「つまみ」（map.html だけ・パソコン幅・2026-11-29） */
+.split-bar { display: none; }
+@media (min-width: 961px) {
+  .layout-wide.has-split { grid-template-columns: minmax(0, 1fr) 12px var(--side-w, 360px); grid-template-areas: "main split side"; column-gap: 6px; }
+  .split-bar { grid-area: split; display: flex; align-items: center; justify-content: center; align-self: stretch; cursor: col-resize; touch-action: none; border-radius: 6px; }
+  .split-bar span { width: 4px; height: 56px; border-radius: 4px; background: var(--line); transition: background .15s, height .15s; }
+  .split-bar:hover span, .split-bar:focus-visible span, body.splitting .split-bar span { background: var(--orange); height: 96px; }
+  .split-bar:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+  body.splitting { cursor: col-resize; user-select: none; }
+  body.splitting .map-card { pointer-events: none; } /* ドラッグ中に地図が動かないように */
+}
