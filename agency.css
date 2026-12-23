@@ -86,3 +86,7 @@ html.agency body { background: var(--bg); color: var(--ink); }
 .agency .main-col::-webkit-scrollbar-thumb:hover, .agency .side::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
 .agency .main-col::-webkit-scrollbar-track, .agency .side::-webkit-scrollbar-track { background: #1F2937; }
 .agency .update-date { color: #FBBF24; }
+
+.agency #magPrice .warning, .agency body:has(#magPrice:not([hidden])) :is(.fee strong, .ward-sel) { color: #FDBA74; }
+.agency #magPrice input::placeholder { color: #CBD5E1; }
+.agency body:has(#magPrice:not([hidden])) .price-grid select:disabled { background: #1F2937; color: #CBD5E1; }

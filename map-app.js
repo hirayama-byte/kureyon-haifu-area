@@ -2,7 +2,18 @@
 (function () {
   'use strict';
 
-  const AREAS = window.HAIFU_GEO || [];
+  const Other = window.HaifuOtherPrice;
+  const sheets = window.HAIFU_OTHER.map(({ id, title, source, fold, mags }) => ({
+    id, title, source, fold, other: true,
+    groups: [{ id, title, tone: 'kita' }],
+    areas: mags.map((m, i) => ({
+      ...m, key: m.url, code: String(i + 1), group: id, polys: [], label: null,
+      tone: window.HaifuMap.tones[i % window.HaifuMap.tones.length]
+    }))
+  }));
+  const AREAS = window.HAIFU_GEO.concat(sheets);
+  let lastSheet = sheets[0].id;
+  let geoState = 'idle';
   const { SIZE_PRICE, calcFee, fmt, fmtUnit } = window.HaifuPrice;
   const $ = id => document.getElementById(id);
   // 部数の調整（extras.js）
@@ -26,20 +37,70 @@
   function buildAreaTabs() {
     const nav = $('areaTabs');
     nav.innerHTML = '';
-    for (const ar of AREAS) {
+    for (const ar of [...AREAS, { id: 'other', title: 'その他' }]) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = ar.title; b.dataset.area = ar.id;
-      b.addEventListener('click', () => { if (ar.id !== AREA.id) { setArea(ar.id); update(); } });
-      nav.appendChild(b);
+      b.addEventListener('click', () => {
+        const id = ar.id === 'other' ? lastSheet : ar.id;
+        if (id !== AREA.id) { setArea(id); update(); }
+      });
+      (ar.other ? $('otherTabs') : nav).appendChild(b);
     }
   }
+  function loadGeo() {
+    if (geoState !== 'idle') return;
+    geoState = 'loading';
+    const script = document.createElement('script');
+    script.src = 'data/other-geo.js?v=20261223';
+    script.onload = script.onerror = () => {
+      const geo = window.HAIFU_OTHER_GEO;
+      geoState = geo ? 'ready' : 'failed';
+      if (geo) for (const sheet of sheets) {
+        for (const a of sheet.areas) Object.assign(a, geo[a.url]);
+      }
+      if (AREA.other && AREA.id !== 'other-nagoya') { buildMap(); repaintAll(); }
+    };
+    document.head.appendChild(script);
+  }
+
+  const lead = document.querySelector('.lead');
+  const priceNote = document.querySelector('.fee + .note');
+  const defaults = { lead: lead.textContent, note: priceNote.textContent, shape: $('shape').textContent, reset: $('resetAll').title };
+  function configureSheet() {
+    const other = !!AREA.other;
+    if (other) { lastSheet = AREA.id; loadGeo(); }
+    $('otherTabs').hidden = !other;
+    document.querySelectorAll('#areaTabs button, #otherTabs button').forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.area === AREA.id || (other && b.dataset.area === 'other')));
+    });
+    $('circleBar').hidden = $('omForm').hidden = other;
+    document.querySelector('.adjust').hidden = document.querySelector('.price-lines').hidden = other;
+    $('magPrice').hidden = !other;
+    $('foldNote').textContent = other ? AREA.fold : '';
+    $('insert').disabled = other;
+    if (other) $('insert').value = $('fold').value = '0';
+    for (const opt of $('size').options) {
+      opt.hidden = !other && opt.value === 'B5';
+      opt.disabled = other ? !Other.supports(AREA, opt.value) : opt.hidden;
+    }
+    if ($('size').selectedOptions[0]?.disabled) $('size').value = 'A4';
+    $('labelText').textContent = other ? '誌名を表示' : '番号を表示';
+    $('countText').textContent = other ? '誌を選択中' : ' 区画を選択中';
+    $('resetAll').title = other ? 'この地域の選択・部数・単価を消し、A4に戻します' : defaults.reset;
+    lead.textContent = other ? '地図や一覧から情報誌を選び、配布部数と単価を確認できます。' : defaults.lead;
+    document.querySelector('.list-card').setAttribute('aria-label', other ? '情報誌の一覧' : '区画の一覧');
+    document.querySelector('.list-head h2').textContent = other ? '情報誌一覧' : '区画一覧';
+    $('shape').textContent = other ? '市町の全域を表示（国土交通省 国土数値情報（行政区域データ）を加工して作成）' : defaults.shape;
+    priceNote.textContent = other ? '単価は併配料金表の1部あたり（税別）です。情報誌ごとに異なります' : defaults.note;
+  }
+
   function setArea(id) {
     AREA = AREAS.find(a => a.id === id) || AREAS[0];
     selected = selectedBy[AREA.id] = selectedBy[AREA.id] || new Set();
     X.setArea(AREA.id);
-    document.querySelectorAll('#areaTabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.area === AREA.id)));
+    configureSheet();
     $('source').textContent = AREA.source;
-    $('legend').innerHTML = AREA.groups.map(g => `<span><i class="sw sw-${g.tone}"></i>${g.title}</span>`).join('') + '<span><i class="sw sw-sel"></i>選択中</span>';
+    $('legend').innerHTML = (AREA.other ? [] : AREA.groups).map(g => `<span><i class="sw sw-${g.tone}"></i>${g.title}</span>`).join('') + '<span><i class="sw sw-sel"></i>選択中</span>';
     buildMap();
     buildBulk();
     buildTables();
@@ -52,13 +113,19 @@
     hideCircle();
     if (map) map.hideHome();
     if (map) map.destroy();
-    map = window.HaifuMap.create(el);
+    hideTip();
+    const notice = $('mapNotice');
+    notice.hidden = !AREA.other || AREA.areas.some(a => a.polys.length);
+    notice.textContent = AREA.id === 'other-nagoya'
+      ? '名古屋市はエリアMAPを準備中です。下の一覧で情報誌を選ぶと、料金欄で部数を調整できます'
+      : geoState === 'loading' ? '地図を読み込んでいます…' : '地図を読み込めませんでした。一覧から情報誌を選択できます。';
+    map = window.HaifuMap.create(el, AREA.other);
     zones = {};
     for (const a of AREA.areas) {
       if (!a.polys.length) continue; // 地図に場所がない区画（一覧だけ）
-      const tone = groupOf(a).tone;
+      const tone = AREA.other ? a.tone : groupOf(a).tone;
       zones[a.key] = map.addZone(
-        { polys: a.polys, label: a.label, tone, text: shortOf(a) },
+        { polys: a.polys, label: a.label, tone, partial: a.partial, text: AREA.other ? a.name : shortOf(a) },
         { onClick: () => { toggle(a.key); showTip(a, true); }, onHover: on => (on ? showTip(a, false) : hideTip()) }
       );
     }
@@ -71,6 +138,7 @@
     const tip = $('mapTip');
     const on = selected.has(a.key);
     tip.innerHTML = `<b>${labelOf(a)}</b> ${nameOf(a)}<br>${fmt(a.copies)}部` +
+      (a.partial ? `<br>${a.partial}` : '') +
       (fromTap ? `<span class="tip-state ${on ? 'on' : 'off'}">${on ? '選択しました' : '解除しました'}</span>` : '');
     tip.hidden = false;
     clearTimeout(tipTimer);
@@ -122,6 +190,7 @@
     $('circleAdd').textContent = fresh.length ? `この円の${fresh.length}区画を追加` : '追加する区画はありません';
   }
   function showCircle(lat, lng) {
+    if (AREA.other) return;
     circle = { lat, lng };
     map.showCircle(lat, lng, +$('radius').value, ([la, ln]) => { circle = { lat: la, lng: ln }; updateCircle(); });
     ['circleAdd', 'circleClear', 'circleCopies', 'circleOmakase'].forEach(id => { $(id).hidden = false; });
@@ -151,10 +220,13 @@
     }
     const [w, s, e, n] = areaBounds();
     const near = x => { const [lng, lat] = x.geometry.coordinates; return lng > w - 0.01 && lng < e + 0.01 && lat > s - 0.01 && lat < n + 0.01; };
-    const list = all.filter(near).concat(all.filter(x => !near(x) && /愛知県/.test(x.properties.title)));
-    if (!list.length) return null;
-    const [lng, lat] = list[0].geometry.coordinates;
-    return { lat, lng, title: list[0].properties.title };
+    const titles = AREA.title.split('・');
+    const hit = AREA.other
+      ? all.find(x => titles.some(t => x.properties.title.includes(t))) || all.find(near) || all[0]
+      : all.find(near) || all.find(x => /愛知県/.test(x.properties.title));
+    if (!hit) return null;
+    const [lng, lat] = hit.geometry.coordinates;
+    return { lat, lng, title: hit.properties.title };
   }
 
   // ---- おまかせ選択: 住所から近い区画を順に足し、指定の部数に届いたら、いちばん遠い区画で超えた分を減らす ----
@@ -172,6 +244,8 @@
     return best;
   }
   async function omakase() {
+    if (AREA.other) return;
+    const startArea = AREA;
     const msg = $('omMsg'); msg.hidden = false;
     const q = $('omAddr').value.trim();
     const target = +$('omCopies').value.replace(/[^0-9]/g, '');
@@ -180,6 +254,7 @@
     msg.textContent = '住所を探しています…';
     let pt;
     try { pt = await geocode(q); } catch (e) { msg.textContent = '住所の検索ができませんでした。時間をおいて試してください。'; return; }
+    if (AREA !== startArea) return;
     if (!pt) { msg.textContent = `「${q}」が見つかりませんでした。町名や番地を見直してください。`; return; }
     hideCircle();
     const r = pickNearest(pt.lat, pt.lng, target);
@@ -223,12 +298,14 @@
 
   // ---- 住所で地図を移動（国土地理院の住所検索） ----
   async function searchAddress(q) {
+    const startArea = AREA;
     const msg = $('addrMsg');
     q = q.trim();
     if (!q) return;
     msg.hidden = false; msg.textContent = '検索しています…';
     try {
       const pt = await geocode(q); // 配布エリアの近くの結果を優先・つながらなければ1回やり直す
+      if (AREA !== startArea) { msg.hidden = true; return; }
       if (!pt) { msg.textContent = `「${q}」が配布エリアの近くに見つかりませんでした。`; return; }
       map.panTo(pt.lat, pt.lng, 16);
       if (circle) showCircle(pt.lat, pt.lng);
@@ -242,6 +319,7 @@
   function areaBounds() {
     let w = 180, s = 90, e = -180, n = -90;
     for (const a of AREA.areas) for (const poly of a.polys) for (const [lng, lat] of poly[0]) { if (lng < w) w = lng; if (lng > e) e = lng; if (lat < s) s = lat; if (lat > n) n = lat; }
+    if (w > e && AREA.id === 'other-nagoya') return [136.78, 35.02, 137.06, 35.27];
     return [w, s, e, n];
   }
 
@@ -281,28 +359,32 @@
     rows = {};
     box.classList.remove('three');
     const width = box.clientWidth || box.parentElement.clientWidth || 800;
-    const nCol = Math.max(1, Math.floor((width + 16) / (colMin() + 16)));
+    const nCol = AREA.other ? 1 : Math.max(1, Math.floor((width + 16) / (colMin() + 16)));
     // 1列あたりの行数（見出しの分も1行と数える）。小さい区はまとめず、そのまま1列に入れる
     const nRows = AREA.areas.length + AREA.groups.length;
     const perCol = nCol === 1 ? Infinity : Math.max(8, Math.ceil(nRows / nCol));
-    box.style.gridTemplateColumns = nCol === 1 ? '' : `repeat(${nCol}, minmax(0, 1fr))`;
+    box.style.gridTemplateColumns = AREA.other ? 'minmax(0, 1fr)' : nCol === 1 ? '' : `repeat(${nCol}, minmax(0, 1fr))`;
     for (const grp of AREA.groups) {
       const list = AREA.areas.filter(a => a.group === grp.id);
       const total = list.reduce((s2, a) => s2 + a.copies, 0);
       for (let i = 0; i < list.length; i += perCol) {
         const part = list.slice(i, i + perCol);
         const wrap = document.createElement('div');
-        wrap.className = 'ward ward-' + grp.tone;
+        wrap.className = AREA.other ? 'ward ward-kita mag-list' : 'ward ward-' + grp.tone;
         wrap.innerHTML = i === 0
-          ? `<h3>${grp.title}<span>${list.length}区画・計${fmt(total)}部</span><em class="ward-sel" data-ward-sel="${grp.id}"></em></h3>`
+          ? `<h3>${grp.title}<span>${list.length}${AREA.other ? '誌' : '区画'}・計${fmt(total)}部</span><em class="ward-sel" data-ward-sel="${grp.id}"></em></h3>`
           : `<h3>${grp.title}<span>（続き）</span></h3>`;
         const table = document.createElement('table');
         table.innerHTML = '<thead><tr><th class="c-chk"></th><th class="c-no">番号</th><th>配布エリア</th><th class="c-num">可能部数</th></tr></thead>';
+        if (AREA.other) table.innerHTML = '<thead><tr><th class="c-chk"></th><th class="c-no">番号</th><th>情報誌名</th><th>配布エリア</th><th class="c-num">部数</th></tr></thead>';
         const tb = document.createElement('tbody');
         for (const a of part) {
           const tr = document.createElement('tr');
+          const details = AREA.other
+            ? `<small>${[a.note, a.partial].filter(Boolean).join('／')}</small></td><td>${a.cities.join('・')}`
+            : a.noMap ? '<span class="no-map">地図なし</span>' : '';
           tr.innerHTML = `<td class="c-chk"><input type="checkbox" aria-label="${labelOf(a)} ${a.name}"></td>` +
-            `<td class="c-no">${a.code}</td><td>${a.name}${a.noMap ? '<span class="no-map">地図なし</span>' : ''}</td><td class="c-num">${fmt(a.copies)}</td>`;
+            `<td class="c-no">${a.code}</td><td>${a.name}${details}</td><td class="c-num">${fmt(a.copies)}</td>`;
           tr.addEventListener('click', e => { if (e.target.tagName !== 'INPUT') toggle(a.key); });
           tr.querySelector('input').addEventListener('change', () => toggle(a.key));
           tb.appendChild(tr);
@@ -345,6 +427,7 @@
   function calc() {
     const list = AREA.areas.filter(a => selected.has(a.key));
     const rawTotal = list.reduce((s, a) => s + a.copies, 0);
+    if (AREA.other) return { rawTotal, ...Other.calc(AREA, list, $('size').value) };
     const adj = X.resolve(list);          // 部数の調整（1区画から減らす）
     const total = rawTotal - adj.amount;  // 単価の段階も調整後の部数で決まる
     const size = $('size').value, fold = $('fold').value === '1', ins = $('insert').value === '1';
@@ -376,36 +459,78 @@
   }
   // A4は折加工の料金が0円なので、折加工は「不要」に固定して選べないようにする（欄は表示したまま）
   function syncFold() {
+    if (AREA.other) { $('fold').disabled = true; $('fold').title = AREA.fold; return; }
     const a4 = $('size').value === 'A4', f = $('fold');
     if (a4) f.value = '0';
     f.disabled = a4;
     f.title = a4 ? 'A4は折加工なし（B4・A3・B3・A2で選べます）' : '';
   }
+  const yen = fee => fee == null ? '要確認' : fmt(fee) + '円';
+  function renderMags(items) {
+    const box = $('magRows');
+    // 入力中に他の欄へ移れるよう、選択が変わったときだけ行を作り直す。
+    const keys = items.map(x => x.a.url).join(',');
+    if (box.dataset.keys !== keys) {
+      box.dataset.keys = keys;
+      box.innerHTML = items.map(({ a }) => `<tr>
+        <td>${a.name}<small class="warning"></small></td>
+        <td>${a.adjustable ? `<input type="text" inputmode="numeric" data-field="qty" aria-label="${a.name} 配布部数" title="1〜${fmt(a.copies)}部">` : fmt(a.copies) + '<small>全数配布のみ</small>'}</td>
+        <td><input type="text" inputmode="decimal" data-field="up" aria-label="${a.name} 単価" placeholder="未設定">
+          <small hidden>手動<button type="button" class="unit-auto">自動に戻す</button></small></td>
+        <td></td></tr>`).join('');
+      items.forEach(({ a }, i) => {
+        const row = box.rows[i];
+        row.querySelectorAll('input').forEach(input => {
+          input.oninput = () => { Other.setValue(a, input.dataset.field, input.value.trim()); update(); };
+          input.onblur = () => { input.value = input.defaultValue; };
+          input.onkeydown = e => { if (e.key === 'Enter') input.blur(); };
+        });
+        row.querySelector('button').onclick = () => { a.up = null; update(); };
+      });
+    }
+    items.forEach(({ a, qty, unit, subtotal, warning }, i) => {
+      const row = box.rows[i];
+      row.querySelectorAll('input').forEach(input => {
+        input.defaultValue = input.dataset.field === 'qty' ? qty : unit ?? '';
+        if (document.activeElement !== input) input.value = input.defaultValue;
+      });
+      row.cells[2].querySelector('small').hidden = a.up == null;
+      row.cells[3].textContent = yen(subtotal);
+      row.querySelector('.warning').textContent = [warning, unit == null && (Other.hasRates ? 'このサイズは対象外（要確認）' : '単価未設定（要確認）')].filter(Boolean).join('／');
+    });
+  }
+
   function update() {
     syncFold();
     refreshBulk();
     const r = calc();
     $('totalCopies').textContent = fmt(r.total);
-    X.render(r.list, r.adj);
+    if (!AREA.other) X.render(r.list, r.adj);
     $('adjNote').hidden = !r.adj.amount;
     if (r.adj.amount) $('adjNote').textContent = `選択の合計 ${fmt(r.rawTotal)}部 − 調整 ${fmt(r.adj.amount)}部（${window.HaifuLabel.tableLabel(r.adj.area)}：${fmt(r.adj.area.copies)}→${fmt(r.adj.area.copies - r.adj.amount)}部）`;
     $('selCount').textContent = r.list.length;
     const groupTotals = AREA.groups.map(g => {
       const l = r.list.filter(a => a.group === g.id);
-      return { g, n: l.length, copies: l.reduce((s, a) => s + a.copies, 0) };
+      return { g, n: l.length, copies: AREA.other ? r.total : l.reduce((s, a) => s + a.copies, 0) };
     });
     $('wardSub').textContent = groupTotals.filter(w => w.n).map(w => `${w.g.title} ${fmt(w.copies)}部`).join('／');
     document.querySelectorAll('[data-ward-sel]').forEach(el => {
       const w = groupTotals.find(x => x.g.id === el.dataset.wardSel);
-      el.textContent = w && w.n ? `選択 ${w.n}区画・${fmt(w.copies)}部` : '';
+      el.textContent = w && w.n ? `選択 ${w.n}${AREA.other ? '誌' : '区画'}・${fmt(w.copies)}部` : '';
     });
-    showUnit(r);
-    $('unitFold').textContent = r.unitFold; $('foldLine').hidden = !r.fold;
-    $('unitInsert').textContent = r.unitIns; $('insertLine').hidden = !r.ins;
-    $('unitTotal').textContent = fmtUnit(r.unit);
-    $('fee').textContent = fmt(r.fee);
+    if (AREA.other) {
+      $('unitNote').hidden = true;
+      renderMags(r.items);
+    } else {
+      showUnit(r);
+      $('unitFold').textContent = r.unitFold; $('foldLine').hidden = !r.fold;
+      $('unitInsert').textContent = r.unitIns; $('insertLine').hidden = !r.ins;
+      $('unitTotal').textContent = fmtUnit(r.unit);
+    }
+    $('feeYen').hidden = $('stickyYen').hidden = r.fee == null;
+    $('fee').textContent = r.fee == null ? '要確認' : fmt(r.fee);
     $('stickyCopies').textContent = fmt(r.total);
-    $('stickyFee').textContent = fmt(r.fee);
+    $('stickyFee').textContent = $('fee').textContent;
     writeHash(r);
     updateCircle();
   }
@@ -420,8 +545,13 @@
     if (r.fold) p.set('fold', '1');
     if (r.ins) p.set('ins', '1');
     if (r.manual) p.set('unit', String(r.unitSize));
-    X.writeHash(p, r.adj);
-    const h = p.toString();
+    if (AREA.other) {
+      for (const field of ['qty', 'up']) {
+        const pairs = r.list.filter(a => a[field] != null).map(a => a.url + ':' + a[field]);
+        if (pairs.length) p.set(field, pairs.join(','));
+      }
+    } else X.writeHash(p, r.adj);
+    const h = AREA.other ? decodeURIComponent(p.toString()) : p.toString();
     history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
   }
   function readHash() {
@@ -431,8 +561,20 @@
     const area = AREAS.find(a => a.id === (p.get('area') || (p.get('sel') ? 'seihoku' : ''))) || AREAS[0];
     const byUrl = Object.fromEntries(area.areas.map(a => [a.url, a.key]));
     const set = selectedBy[area.id] = new Set();
-    for (const t of (p.get('sel') || '').split(',')) if (byUrl[t]) set.add(byUrl[t]);
-    if (SIZE_PRICE[p.get('size')]) $('size').value = p.get('size');
+    for (const t of (p.get('sel') || '').split(',')) if (Object.hasOwn(byUrl, t)) set.add(byUrl[t]);
+    if (area.other) {
+      unitOverride = null;
+      for (const field of ['qty', 'up']) {
+        for (const entry of (p.get(field) || '').split(',')) {
+          const parts = entry.split(':');
+          const a = area.areas.find(x => x.url === parts[0]);
+          if (parts.length === 2 && a && set.has(a.key)) Other.setValue(a, field, parts[1]);
+        }
+      }
+      if (Other.supports(area, p.get('size')) && /^(B5|A4|B4|A3|B3)$/.test(p.get('size'))) $('size').value = p.get('size');
+      return area.id;
+    }
+    if (Object.hasOwn(SIZE_PRICE, p.get('size'))) $('size').value = p.get('size');
     if (p.get('fold') === '1') $('fold').value = '1';
     if (p.get('ins') === '1') $('insert').value = '1';
     X.readHash(p, area);
@@ -443,6 +585,7 @@
   function snapshot() {
     const r = calc();
     return {
+      ...(AREA.other ? { magDetails: r.items.map(({ a, qty, unit }) => ({ url: a.url, qty, unit, manual: a.up != null })) } : {}),
       savedAt: Date.now(), areaId: AREA.id, areaTitle: AREA.title, url: location.href,
       sel: r.list.map(a => a.url), size: r.size, fold: r.fold, ins: r.ins, unitSize: r.unitSize, manual: !!r.manual,
       adj: r.adj.amount ? { url: r.adj.area.url, amount: r.adj.amount, copies: r.adj.area.copies, label: window.HaifuLabel.tableLabel(r.adj.area) } : null,
@@ -455,6 +598,16 @@
     const r = calc();
     if (!r.list.length) return '';
     const lines = [`【同時配布】${AREA.title} 選択エリア`];
+    if (AREA.other) {
+      for (const { a, qty, unit, subtotal, warning } of r.items) {
+        const amount = unit == null ? '要確認' : `${unit}円＝${yen(subtotal)}`;
+        lines.push(`${a.name}（${a.cities.join('・')}）：${fmt(qty)}部 × ${amount}${a.up != null ? '（手動）' : ''}`);
+        if (a.partial) lines.push('※' + a.partial);
+        if (warning) lines.push('※' + warning);
+      }
+      lines.push(`合計：${fmt(r.total)}部　チラシ${r.size}`, `配布料金：${yen(r.fee)}（税別）`);
+      return lines.join('\n');
+    }
     for (const g of AREA.groups) {
       const l = r.list.filter(a => a.group === g.id);
       if (!l.length) continue;
@@ -498,6 +651,7 @@
     $('circleOmakase').addEventListener('click', circleOmakase);
     // リセット: 選んだ区画・部数の調整・円とピン・住所の目印・おまかせの案内を消し、チラシサイズは A4、折加工・挟み込みは「不要」に戻す
     $('resetAll').addEventListener('click', () => {
+      if (AREA.other) AREA.areas.forEach(a => { a.qty = a.up = null; });
       selected.clear(); X.clear(); hideCircle(); map.hideHome();
       $('size').value = 'A4'; $('fold').value = '0'; $('insert').value = '0'; unitOverride = null;
       ['omMsg', 'circleMsg'].forEach(id => { $(id).hidden = true; });
@@ -514,7 +668,7 @@
     $('omCopies').addEventListener('blur', e => { const v = +e.target.value.replace(/[^0-9]/g, ''); e.target.value = v ? fmt(v) : ''; });
     $('copyBtn').addEventListener('click', () => {
       const t = summaryText();
-      if (!t) { flash('区画がまだ選ばれていません。'); return; }
+      if (!t) { flash((AREA.other ? '情報誌' : '区画') + 'がまだ選ばれていません。'); return; }
       copyText(t, '選択内容をコピーしました。メールやLINEに貼り付けられます。下の「保存した選択」にも残しました。');
       window.HaifuOrder.save(snapshot());
     });

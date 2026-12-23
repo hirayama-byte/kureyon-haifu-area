@@ -13,17 +13,17 @@
     preview:  () => ({ color: '#0F766E', weight: 2.5, opacity: 1, fillColor: '#14B8A6', fillOpacity: 0.3, dashArray: '6 4' })
   };
 
-  function create(el) {
+  function create(el, other = false) {
     const map = L.map(el, { zoomSnap: 0.25, zoomControl: true, attributionControl: true, tap: true, preferCanvas: !window.HAIFU_FORCE_SVG }); // canvas: 区画が多くても動きが軽い（2026-11-03）
     L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
-      maxZoom: 18, minZoom: 10,
+      maxZoom: 18, minZoom: other ? 7 : 10,
       attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>'
     }).addTo(map);
     const labels = L.layerGroup().addTo(map);
     let labelsOn = true;
     // 引いた状態では番号が重なるので、拡大したときだけ番号を出す
     const syncLabels = () => {
-      const show = labelsOn && map.getZoom() >= 14;
+      const show = labelsOn && (other || map.getZoom() >= 14);
       if (show && !map.hasLayer(labels)) labels.addTo(map);
       if (!show && map.hasLayer(labels)) labels.remove();
     };
@@ -40,8 +40,12 @@
       addZone(z, handlers) {
         const latlngs = z.polys.map(poly => poly.map(ring => ring.map(([lng, lat]) => [lat, lng])));
         let selected = false, preview = false;
-        const base = () => (selected ? STYLE.selected() : preview ? STYLE.preview() : STYLE.normal(z.tone));
-        const layer = L.polygon(latlngs, Object.assign({ smoothFactor: 1.5 }, STYLE.normal(z.tone))).addTo(map);
+        const base = () => {
+          const style = selected ? STYLE.selected() : preview ? STYLE.preview() : STYLE.normal(z.tone);
+          if (z.partial) style.dashArray = "6 4";
+          return style;
+        };
+        const layer = L.polygon(latlngs, Object.assign({ smoothFactor: 1.5 }, base())).addTo(map);
         layer.on('click', () => handlers.onClick());
         layer.on('mouseover', () => { if (!selected) layer.setStyle(STYLE.hover()); handlers.onHover(true); });
         layer.on('mouseout', () => { layer.setStyle(base()); handlers.onHover(false); });
@@ -67,6 +71,7 @@
       fitAll() {
         const b = zones.reduce((acc, z) => (acc ? acc.extend(z.bounds()) : L.latLngBounds(z.bounds().getSouthWest(), z.bounds().getNorthEast())), null);
         if (b) map.fitBounds(b, { padding: [10, 10] });
+        else if (other) map.setView([35.13, 136.92], 11);
         syncLabels();
       },
       panTo(lat, lng, zoom) { map.setView([lat, lng], zoom || 16); },
@@ -104,5 +109,5 @@
     };
   }
 
-  window.HaifuMap = { create };
+  window.HaifuMap = { create, tones: Object.keys(TONE) };
 })();

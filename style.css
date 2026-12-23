@@ -390,7 +390,7 @@ tbody tr.selected { background: #FFEDD5; }
 @media (max-width: 960px) { .guide-btn { font-size: 13px; padding: 3px 12px; } }
 .legend { flex-wrap: wrap; row-gap: 2px; }
 .legend span { white-space: nowrap; }
-#fold:disabled { background: #F3F4F6; color: #9CA3AF; cursor: not-allowed; }
+#fold:disabled, #insert:disabled { background: #F3F4F6; color: #9CA3AF; cursor: not-allowed; }
 
 /* 更新日（使い方ガイドの左） */
 .head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
@@ -416,4 +416,30 @@ tbody tr.selected { background: #FFEDD5; }
   .split-bar:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
   body.splitting { cursor: col-resize; user-select: none; }
   body.splitting .map-card { pointer-events: none; } /* ドラッグ中に地図が動かないように */
+}
+
+/* 中広の併配 */
+#otherTabs { margin-top: 6px; gap: 4px; }
+#otherTabs button { padding: 3px 10px; font-size: 12px; }
+.map-stage { position: relative; isolation: isolate; }
+#mapNotice { position: absolute; z-index: 800; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(86%, 420px); padding: 14px 18px; border-radius: 12px; background: var(--card); color: var(--ink); box-shadow: 0 2px 16px #0003; pointer-events: none; font-size: 14px; }
+.mag-list td:nth-child(3), .mag-list td:nth-child(4) { white-space: normal; min-width: 9em; }
+.mag-list td:nth-child(3) { width: 34%; font-weight: 700; }
+.mag-list small, #magPrice small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+#magPrice { overflow-x: auto; }
+#magPrice table { margin-top: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+#magPrice tr { cursor: default; }
+#magPrice td, #magPrice th { border-color: var(--line); padding: 6px 2px; text-align: right; }
+#magPrice :is(td, th):first-child { text-align: left; min-width: 5em; overflow-wrap: anywhere; }
+#magPrice td:last-child { white-space: nowrap; font-weight: 700; }
+#magPrice input { width: 58px; padding: 4px 2px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); text-align: right; }
+#magPrice input[data-field="qty"] { width: 66px; }
+#magPrice .unit-auto { padding: 2px; margin: 0; background: var(--card); color: var(--teal); }
+#magPrice .warning { color: var(--orange-dark); }
+.saved-sum.mag-sum { white-space: normal; }
+/* スマホでは部数の列まで画面に収める */
+@media (max-width: 640px) {
+  .mag-list td:nth-child(3), .mag-list td:nth-child(4) { min-width: 0; overflow-wrap: anywhere; }
+  .mag-list :is(th, td) { padding-left: 4px; padding-right: 4px; font-size: 12px; }
+  .mag-list :is(th, td):nth-child(2) { display: none; }
 }

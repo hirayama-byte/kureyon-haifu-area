@@ -12,8 +12,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="style.css?v=20261103">
-<link rel="stylesheet" href="agency.css?v=20261103">
+<link rel="stylesheet" href="style.css?v=20261223">
+<link rel="stylesheet" href="agency.css?v=20261223">
 </head>
 <body>
 
@@ -24,15 +24,16 @@
     <nav class="area-tabs" id="areaTabs" aria-label="エリアの切り替え"></nav>
     <!-- 部数・区画を直したら、この日付も直す（代理店用 map2.html は node make-map2.js で作り直す） -->
     <div class="head-right">
-    <span class="update-date" title="部数・区画のデータを更新した日">2026.11.06更新</span>
+    <span class="update-date" title="部数・区画のデータを更新した日">2026.12.23更新</span>
     <button type="button" class="guide-btn" id="guideBtn" title="使い方ガイドを新しいタブで開く">使い方ガイド</button>
     </div>
     </div>
+    <nav class="area-tabs" id="otherTabs" aria-label="その他の地域" hidden></nav>
     <p class="lead">地図の区画をタップすると、配布可能部数と配布料金を自動で計算します。住所で地図を動かしたり、ピンからの半径で選んだり、下の一覧から選んだりもできます。</p>
   </div>
 </header>
 
-<main class="wrap layout layout-wide">
+<main class="wrap layout layout-wide has-split">
 
   <!-- 左の列: 地図と一覧（パソコンでは この列だけで上下に動く） -->
   <div class="main-col">
@@ -44,7 +45,7 @@
         <button type="submit">移動</button>
       </form>
       <div class="legend" id="legend"></div>
-      <label class="label-toggle"><input type="checkbox" id="showLabels" checked> 番号を表示</label>
+      <label class="label-toggle"><input type="checkbox" id="showLabels" checked> <span id="labelText">番号を表示</span></label>
     </div>
     <div class="circle-bar" id="circleBar">
       <span class="circle-title">円で選ぶ</span>
@@ -71,7 +72,7 @@
       <p class="om-msg" id="omMsg" hidden></p>
     </form>
     <p class="addr-msg" id="addrMsg" hidden></p>
-    <div class="geo-map" id="geoMap"></div>
+    <div class="map-stage"><div class="geo-map" id="geoMap"></div><div id="mapNotice" role="status" hidden></div></div>
     <div class="map-tip" id="mapTip" hidden></div>
   </section>
 
@@ -82,12 +83,13 @@
       <div class="bulk" id="bulk"></div>
     </div>
     <div class="tables" id="tables"></div>
-    <p class="source">部数データ：<span id="source"></span>　区画の形：配布マップと国勢調査の町丁目境界（e-Stat）をもとに作成。境目は実際と数十メートルずれることがあります。</p>
+    <p class="source">部数データ：<span id="source"></span>　<span id="shape">区画の形：配布マップと国勢調査の町丁目境界（e-Stat）をもとに作成。境目は実際と数十メートルずれることがあります。</span></p>
   </section>
   <footer class="site-footer">© 2026 株式会社ケイ・クリエイト　情報誌くれよん</footer>
   </div>
 
   <!-- 集計・料金 -->
+  <div class="split-bar" id="splitBar" role="separator" aria-orientation="vertical" aria-label="右の欄の幅（左右にドラッグ・矢印キーで変える／ダブルクリックで元に戻す）" title="ドラッグで右の欄の幅を変えられます（ダブルクリックで元の幅）" tabindex="0"><span></span></div>
   <aside class="side">
     <section class="card summary" aria-live="polite">
       <div class="sum-row">
@@ -98,7 +100,7 @@
         </div>
         <div class="sum-sub">
           <button type="button" class="reset-btn" id="resetAll" title="選んだ区画・部数の調整・ピンを消し、チラシサイズ・折加工・挟み込みを最初の設定（A4・不要）に戻します">リセット</button>
-          <p><span id="selCount">0</span> 区画を選択中</p>
+          <p><span id="selCount">0</span><span id="countText"> 区画を選択中</span></p>
           <p class="ward-sub" id="wardSub"></p>
         </div>
       </div>
@@ -108,7 +110,7 @@
         <div class="price-grid">
           <label>チラシサイズ
             <select id="size">
-              <option>A4</option><option>B4</option><option>A3</option><option>B3</option><option>A2</option>
+              <option hidden disabled>B5</option><option selected>A4</option><option>B4</option><option>A3</option><option>B3</option><option>A2</option>
             </select>
           </label>
           <label>折加工
@@ -117,6 +119,9 @@
           <label>挟み込み配布
             <select id="insert"><option value="0">不要</option><option value="1">必要</option></select>
           </label>
+        </div>
+        <div id="magPrice" hidden><p class="note" id="foldNote"></p>
+          <table><thead><tr><th>誌名</th><th>配布部数</th><th>単価(円)</th><th>小計</th></tr></thead><tbody id="magRows"></tbody></table>
         </div>
         <div class="adjust">
           <p class="adjust-title">部数の調整（端数合わせ）</p>
@@ -133,7 +138,7 @@
           <div id="insertLine" hidden><dt>挟み込み</dt><dd>＋<span id="unitInsert">0</span>円</dd></div>
           <div class="unit-total"><dt>1部あたり</dt><dd><span id="unitTotal">7.0</span>円</dd></div>
         </dl>
-        <p class="fee">配布料金（税別）<strong><span id="fee">0</span>円</strong></p>
+        <p class="fee">配布料金（税別）<strong><span id="fee">0</span><span id="feeYen">円</span></strong></p>
         <p class="note">単価は合計部数で変わります（5,000部未満／1万部未満／3万部未満／3万部以上）。サイズ単価の欄は書き換えられます（別のエリアとの合算で安い段階になるときなど）。</p>
         <p class="note unit-note" id="unitNote" hidden></p>
       </div>
@@ -159,7 +164,7 @@
 <div class="sticky-total" id="stickyTotal">
   <span><b id="stickyCopies">0</b>部</span>
   <span class="sep">／</span>
-  <span>料金 <b id="stickyFee">0</b>円（税別）</span>
+  <span>料金 <b id="stickyFee">0</b><span id="stickyYen">円</span>（税別）</span>
 </div>
 
 
@@ -195,21 +200,25 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="data/ichinomiya-geo.js?v=20261106"></script>
-<script src="data/inazawa-geo.js?v=20261106"></script>
-<script src="data/konan-geo.js?v=20261103"></script>
-<script src="data/kitanagoya-geo.js?v=20261103"></script>
-<script src="data/kiyosu-geo.js?v=20261103"></script>
-<script src="data/tsushima-geo.js?v=20261103"></script>
-<script src="data/seihoku-geo.js?v=20261103"></script>
+<script src="data/ichinomiya-geo.js?v=20261223"></script>
+<script src="data/inazawa-geo.js?v=20261223"></script>
+<script src="data/konan-geo.js?v=20261223"></script>
+<script src="data/kitanagoya-geo.js?v=20261223"></script>
+<script src="data/kiyosu-geo.js?v=20261223"></script>
+<script src="data/tsushima-geo.js?v=20261223"></script>
+<script src="data/seihoku-geo.js?v=20261223"></script>
 <script>window.HAIFU_AGENCY = true;</script>
-<script src="price.js?v=20261103"></script>
-<script src="label.js?v=20261103"></script>
-<script src="extras.js?v=20261103"></script>
-<script src="data/staff.enc.js?v=20261103"></script>
-<script src="order.js?v=20261106"></script>
-<script src="guide.js?v=20261103"></script>
-<script src="map-adapter.js?v=20261103"></script>
-<script src="map-app.js?v=20261103"></script>
+<script src="price.js?v=20261223"></script>
+<script src="label.js?v=20261223"></script>
+<script src="extras.js?v=20261223"></script>
+<script src="data/staff.enc.js?v=20261223"></script>
+<script src="order.js?v=20261223"></script>
+<script src="guide.js?v=20261223"></script>
+<script src="map-adapter.js?v=20261223"></script>
+<script src="data/other-areas.js?v=20261223"></script>
+<script src="data/other-price.js?v=20261223"></script>
+<script src="other-price-calc.js?v=20261223"></script>
+<script src="map-app.js?v=20261223"></script>
+<script src="split.js?v=20261223"></script>
 </body>
 </html>

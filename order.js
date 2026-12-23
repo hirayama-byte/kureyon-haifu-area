@@ -16,7 +16,7 @@
   // 今の選択を保存する（同じ内容が直前にあれば重ねない）
   function save(snap) {
     const list = load();
-    const sig = s => [s.areaId, s.sel.join(','), s.adj ? s.adj.url + ':' + s.adj.amount : '', s.size, s.fold, s.ins, s.manual ? s.unitSize : ''].join('|'); // 手動の単価も区別する
+    const sig = s => [s.areaId, s.sel.join(','), s.adj ? s.adj.url + ':' + s.adj.amount : '', s.size, s.fold, s.ins, s.manual ? s.unitSize : '', JSON.stringify(s.magDetails)].join('|'); // 手動の単価も区別する
     if (list[0] && sig(list[0]) === sig(snap)) { list[0].savedAt = snap.savedAt; store(list); render(); return; }
     list.unshift({ ...snap, id: Date.now().toString(36), memo: '' });
     if (!store(list)) { alertMsg('このブラウザでは保存できませんでした（プライベートモードなど）。'); return; }
@@ -39,11 +39,11 @@
         <input type="checkbox" class="saved-check" aria-label="まとめて削除する対象に選ぶ">
         <div class="saved-main">
           <input class="saved-memo" value="${esc(x.memo)}" placeholder="メモ（クライアント名など）" aria-label="メモ">
-          <p class="saved-sum"><b>${esc(x.areaTitle)}</b> ${x.sel.length}区画・<b>${fmt(x.total)}部</b>・${fmt(x.fee)}円<span>${when}</span></p>
+          <p class="saved-sum${x.magDetails ? ' mag-sum' : ''}"><b>${esc(x.areaTitle)}</b> ${x.sel.length}${x.magDetails ? '誌' : '区画'}・<b>${fmt(x.total)}部</b>・${x.fee == null ? '要確認' : fmt(x.fee) + '円'}<span>${when}</span></p>
         </div>
         <div class="saved-btns">
           <button type="button" data-act="open" title="この内容を地図に戻す">開く</button>
-          ${window.HAIFU_AGENCY ? '' : '<button type="button" data-act="pdf" class="saved-pdf">申込書DL</button>'}
+          ${window.HAIFU_AGENCY || x.magDetails ? '' : '<button type="button" data-act="pdf" class="saved-pdf">申込書DL</button>'}
           <button type="button" data-act="del" class="saved-del" aria-label="削除">×</button>
         </div>
       </li>`;
