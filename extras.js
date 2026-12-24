@@ -31,9 +31,8 @@
     function render(list, adj) {
       const sel = $('adjArea');
       const s = st();
-      const opts = ['<option value="">区画を選ぶ</option>']
-        .concat(list.map(a => `<option value="${a.key}">${labelOf(a)}（${fmt(a.copies)}部）</option>`));
-      sel.innerHTML = opts.join('');
+      sel.replaceChildren(new Option('区画を選ぶ',''),
+        ...list.map(a=>new Option(labelOf(a)+'（'+fmt(a.copies)+'部）',a.key)));
       sel.value = adj.area ? adj.area.key : '';
       sel.disabled = !list.length;
       const q = $('adjQty');
@@ -81,6 +80,7 @@
 
     return {
       setArea(id) { areaId = id; },
+      remove(id,key) { if(adjBy[id]?.key===key) delete adjBy[id]; },
       resolve,
       render,
       bind,

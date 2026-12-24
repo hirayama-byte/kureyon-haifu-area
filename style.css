@@ -463,3 +463,6 @@ tbody tr.selected { background: #FFEDD5; }
 .copies-list p { border-bottom: 1px solid var(--line); padding: 6px; margin: 0; }
 .copies-dialog .copies-check { display: flex; flex-direction: row; gap: 8px; align-items: flex-start; font-weight: 700; }
 .copies-dialog .copies-check input { width: auto; flex: none; margin-top: 4px; }
+
+.copies-dialog h3 { margin: 16px 0 8px; line-height: 1.5; }
+.copies-dialog select { width: 100%; }

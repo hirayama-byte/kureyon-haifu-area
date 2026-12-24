@@ -23,8 +23,27 @@ const CopiesParse = (() => {
   }
   const editions = {'中村区・中川区(北)':'n1','中川区(南)・港区':'n2','緑区':'n3','守山区':'n4'};
   const isMonthly = names => names.some(n=>norm(n)==='まとめ' || Object.hasOwn(editions,norm(n)));
+  // 完全一致をすべて割り当ててから、残った区画だけを候補にする。
+  function reconcile(area,copies,added,errors) {
+    const missing=area.areas.filter(a=>!Object.hasOwn(copies,a.url));
+    const seen=new Set();
+    for (const row of added) {
+      const key=JSON.stringify([row.group,row.code,row.name]);
+      if (seen.has(key)) errors.push('区画が重複しています：'+row.info);
+      seen.add(key);
+      const sameName=a=>row.name && (area.courses?town(a.name)===town(row.name):norm(a.name)===row.name);
+      row.matches=missing.filter(a=>(!row.group || a.group===row.group) &&
+        (sameName(a) || (row.code && norm(a.code)===row.code)))
+        .sort((a,b)=>Number(!!sameName(b))-Number(!!sameName(a)));
+    }
+    return {added,missing};
+  }
+  // 地図用の町名は「丁目」を省略し、区切り記号を整理済み。
+  const town=s=>norm(s).replace(/~/g,"〜").replace(/丁目/g,'').replace(/[、,・.]+/g,'・').replace(/・$/,'').replace(/高杉町下之一色町/g,'高杉町・下之一色町');
+  const wardGroups={nk:'n1',mn:'n2',md:'n3',my:'n4'};
+  const wardKey=code=>Object.keys(wards).find(k=>norm(code).startsWith(wards[k]));
   function monthly(area,sheets) {
-    const copies={}, errors=[], warnings=[], unread=[], totals=[];
+    const copies={}, errors=[], warnings=[], added=[], codes=new Set(), totals=[];
     const byName = new Map(sheets.map(s=>[norm(s.name),s.rows]));
     const summary = byName.get('まとめ') || [];
     const issue = rows => {
@@ -42,7 +61,7 @@ const CopiesParse = (() => {
       if (match.length!==1 || number(match[0][1])!==count || number(match[0][2])!==sum)
         errors.push(name+'：まとめのコース数または部数が一致しません');
     }
-    let grand = 0;
+    let grand = 0, grandCount=0;
     for (const [name,id] of Object.entries(editions)) {
       const rows=byName.get(name);
       if (!rows || norm(rows[3]?.slice(0,4).join('|'))!=='区|コース名|地区名|部数') {
@@ -58,13 +77,17 @@ const CopiesParse = (() => {
         if (norm(row[0])==='合計') { total=number(row[3]); ended=true; continue; }
         const code=norm(row[1]), qty=number(row[3]);
         const info=name+' '+(i+1)+'行 '+code+' '+(row[3]??'空欄')+'部';
+        const district=norm(row[2]), ward=wardKey(code);
+        if (!ward || code.replace(/\d.*$/,'')!==wards[ward] || norm(row[0])!==wards[ward]+'区' || !name.includes(wards[ward]+'区') ||
+            !Number.isInteger(qty) || qty>500000) { errors.push(info); continue; }
+        if (codes.has(code)) errors.push('コースが重複しています：'+info);
+        codes.add(code);
         const hits=area.areas.filter(a=>norm(a.code)===code);
-        if (hits.length!==1) { unread.push('地図に無いコースまたは同名のコース '+info); continue; }
-        const a=hits[0];
-        if ((a.group && a.group!==id) || norm(row[0])!==code.replace(/\d.*$/,'')+'区' ||
-            !Number.isInteger(qty) || qty>500000) { unread.push(info); continue; }
-        if (Object.hasOwn(copies,a.url)) { errors.push('コースが重複しています：'+info); continue; }
-        copies[a.url]=qty;
+        const exact=hits.find(a=>town(a.name)===town(district) && a.group===id);
+        if (hits.length && !hits.some(a=>a.group===id)) errors.push('誌が違います：'+info);
+        if (exact) copies[exact.url]=qty;
+        else added.push({code,name:district,group:id,qty,info});
+        grandCount++;
         sum+=qty;
         count++;
       }
@@ -73,16 +96,13 @@ const CopiesParse = (() => {
       totals.push({name:name+' '+count+'コース',sum,total});
       grand+=sum;
     }
-    check('合計',grand,Object.keys(copies).length);
-    const missing=area.areas.filter(a=>!Object.hasOwn(copies,a.url)).map(a=>a.code+' '+a.name);
-    if (missing.length) errors.push('Excelに無いコースがあります');
-    if (unread.length) errors.push('読み取れなかった行があります');
-    return {copies,errors,warnings,unread,missing,totals,date};
+    check('合計',grand,grandCount);
+    return {copies,errors,warnings,...reconcile(area,copies,added,errors),totals,date};
   }
   function parse(area,sheets) {
     if (area.courses && isMonthly(sheets.map(s=>s.name))) return monthly(area,sheets);
     const {id,areas,courses} = area;
-    const copies = {}, errors = [], warnings = [], unread = [], totals = [];
+    const copies = {}, errors = [], warnings = [], added = [], courseCodes = new Set(), totals = [];
     const seen = new Set(), districts = new Set(), branches = new Map();
     const branchSets = {'清須48':'ABC','清須56':'AB','清須57':'AB'};
     if (!sheets.length || (!courses && sheets.length!==1)) errors.push('対象のシートを選んでください');
@@ -122,23 +142,41 @@ const CopiesParse = (() => {
           const code = numbered ? norm(r[j-1]) : '';
           const info = name+' '+(k+1)+'行 '+(j+1)+'列 '+code+' '+(text||'地名なし')+' '+(raw??'空欄')+'部';
           const qty = number(raw);
-          if (!Number.isInteger(qty) || qty>500000) { unread.push(info); continue; }
+          if (!Number.isInteger(qty) || qty>500000) { errors.push(info); continue; }
           sum += qty;
-          let matches, suffix = '';
+          let matches, suffix = '', group='', label=text, serial=code;
           if (courses) {
-            const key = ward+text.toLowerCase().replace(/[ー-]/g,'').replace(/\.0$/,'');
-            matches = areas.filter(a=>a.url===key);
-            if (!matches.length) { unread.push('地図に無いコース '+info); continue; }
+            serial=wards[ward]+text.replace(/ー/g,'-').replace(/\.0$/,'').toUpperCase();
+            label=norm(r.slice(j+1,q).filter(v=>norm(v)).join(''));
+            const canonical=x=>norm(x).replace(/[ー-]/g,'').toUpperCase();
+            if (!text || courseCodes.has(canonical(serial))) errors.push('番号が空欄または重複：'+info);
+            courseCodes.add(canonical(serial));
+            group=wardGroups[ward]||'';
+            matches=areas.filter(a=>canonical(a.code)===canonical(serial) && town(a.name)===town(label));
           } else if (id==='kitanagoya' || id==='seihoku') {
-            const n = corrected && k-i<=21 ? String(+code+41) : code;
-            matches = areas.filter(a=>norm(a.code)===n && norm(a.name)===text &&
-              (id!=='seihoku' || a.group===(headers===3?'北':'西')));
+            serial=corrected && k-i<=21 ? String(+code+41) : code;
+            group=id==='seihoku'?(headers===3?'北':'西'):'北名古屋';
+            matches=areas.filter(a=>norm(a.code)===serial && norm(a.name)===text && a.group===group);
           } else {
-            const branch = id==='kiyosu' && text.match(/^(清須(?:48|56|57))([ABC])$/);
-            if (branch) suffix = branch[2];
-            matches = areas.filter(a=>norm((a.group==='稲沢'?a.code:'')+a.name)===(branch?branch[1]:text));
+            const branch=id==='kiyosu' && text.match(/^(清須(?:48|56|57))([ABC])$/);
+            if (branch) suffix=branch[2];
+            const parts=id==='inazawa' && text.match(/^([A-Z]\d+)(.*)$/);
+            if (parts) {
+              group='稲沢'; serial=parts[1]; label=parts[2];
+            } else {
+              const groups=area.groups.filter(g=>g.id.split('・').some(t=>text.includes(norm(t))));
+              if (groups.length===1) group=groups[0].id;
+              serial=text.match(/[A-Z]?\d+$/)?.[0] || text;
+            }
+            matches=areas.filter(a=>a.extra
+              ? norm(a.code)===serial && norm(a.name)===label
+              : norm((a.group==='稲沢'?a.code:'')+a.name)===(branch?branch[1]:text));
           }
-          if (matches.length!==1) { unread.push(info); continue; }
+          if (!matches.length && (serial || label) && !suffix) {
+            added.push({code:serial,name:label,qty,group,info});
+            continue;
+          }
+          if (matches.length!==1) { errors.push(info); continue; }
           const a = matches[0], key = a.url;
           if (seen.has(key) && (!suffix || !branches.has(key) || branches.get(key).includes(suffix))) {
             errors.push('区画が重複しています：'+info); continue;
@@ -157,15 +195,12 @@ const CopiesParse = (() => {
       const label = norm(areas.find(a=>a.url===key).name);
       if (letters.split('').sort().join('')!==branchSets[label]) errors.push(label+'の枝番が一致しません');
     }
-    const missing = [];
-    for (const a of areas) if (!seen.has(a.url)) {
-      if (courses && !districts.has(a.url.slice(0,2))) copies[a.url]=a.copies;
-      else missing.push(a.code+' '+a.name);
-    }
+    if (courses) for (const a of areas)
+      if (!districts.has(wardKey(a.code))) copies[a.url]=a.copies;
     if (Object.values(copies).some(n=>n>500000)) errors.push('合算後の部数が50万部を超えています');
     const dates = [...new Set(sheets.map(s=>asOf(s.rows)).filter(Boolean))].sort();
     if (dates.length>1) warnings.push('区ごとに更新日が異なります。最新日を仮入力しました。'+sheets.map(s=>s.name+' '+asOf(s.rows)).join('／'));
-    return {copies,errors,warnings,unread,missing,totals,date:dates.pop()||''};
+    return {copies,errors,warnings,...reconcile(area,copies,added,errors),totals,date:dates.pop()||''};
   }
   return {parse,preferred,isMonthly};
 })();

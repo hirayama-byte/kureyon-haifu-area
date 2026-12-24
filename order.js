@@ -250,7 +250,7 @@
       for (const a of c.list) {
         const on = q[a.key] > 0 || x.sel.includes(a.url);
         // 地名に番号が入っている（祖父江7・北方1・木曽川⑩・開明1 A1 など）なら地名だけ、それ以外は「番号 地名」（label.js）
-        const label = window.HaifuLabel.tableLabel(a);
+        const label = window.HaifuLabel.tableLabel(a)+(a.extra?'（地図なし）':'');
         const adjMark = x.adj && x.adj.url === a.url;
         xx = x0;
         cell(xx, y, cw[0], rowH, label, { fill: tone[(c.grp || area.groups.find(g => g.id === a.group)).tone] }); xx += cw[0];
@@ -327,6 +327,22 @@
     const q = quantities(area, x);
     const sel = area.areas.filter(a => x.sel.includes(a.url) && a.polys.length);
     const noMapSel = area.areas.filter(a => x.sel.includes(a.url) && !a.polys.length);
+    const notes=noMapSel.map(a=>a.group+' '+window.HaifuLabel.tableLabel(a)+'（'+fmt(q[a.key])+'部）');
+    function drawNotes(g,width,top) {
+      g.fillStyle='#92400e'; g.font=font(3.2*MM);
+      g.fillText('地図なし（一覧のみ）',8*MM,top);
+      notes.forEach((t,i)=>g.fillText(t,8*MM+(i%3)*width/3,top+(1+Math.floor(i/3))*5*MM,width/3-3*MM));
+    }
+    if (!sel.length) {
+      const cv=document.createElement('canvas');
+      cv.width=A3.w; cv.height=A3.h;
+      const g=cv.getContext('2d');
+      g.fillStyle='#fff'; g.fillRect(0,0,cv.width,cv.height);
+      g.fillStyle='#111'; g.font=font(5*MM);
+      g.fillText(area.title+'　'+notes.length+'区画　計'+fmt(Object.values(q).reduce((a,b)=>a+b,0))+'部',8*MM,12*MM);
+      drawNotes(g,cv.width-16*MM,24*MM);
+      return cv;
+    }
     let w = 180, s = 90, e = -180, n = -90;
     for (const a of sel) for (const poly of a.polys) for (const [lng, lat] of poly[0]) { if (lng < w) w = lng; if (lng > e) e = lng; if (lat < s) s = lat; if (lat > n) n = lat; }
     // まわりに少し余白（選択範囲の15%・最低300m）
@@ -335,7 +351,7 @@
     const head = 16 * MM;
     const landscape = (lon2x(e, 15) - lon2x(w, 15)) >= (lat2y(s, 15) - lat2y(n, 15));
     const W = landscape ? A3.w : A3.h, H = landscape ? A3.h : A3.w;
-    const mapW = W - 16 * MM, mapH = H - head - 12 * MM;
+    const mapW = W - 16 * MM, mapH = H - head - (12 + Math.ceil(notes.length/3)*5) * MM;
     // 入る中でいちばん詳しいズーム（地図の文字が読めるよう、タイルは拡大しすぎない）
     let z = 18;
     while (z > 10 && ((lon2x(e, z) - lon2x(w, z)) > mapW / 1.6 || (lat2y(s, z) - lat2y(n, z)) > mapH / 1.6)) z--;
@@ -378,10 +394,10 @@
     g.fillText(`同時配布エリア　${area.title}`, 8 * MM, 10 * MM);
     g.font = font(3.8 * MM, 400);
     const total = Object.values(q).reduce((s2, v) => s2 + v, 0);
-    const info = [`${sel.length}区画　合計 ${fmt(total)}部`, f.client ? `クライアント：${f.client}` : '', f.from || f.to ? `配布期間：${(f.from || '').replace(/-/g, '/')} ～ ${(f.to || '').replace(/-/g, '/')}` : ''].filter(Boolean).join('　／　');
+    const info = [`${sel.length+notes.length}区画　合計 ${fmt(total)}部`, f.client ? `クライアント：${f.client}` : '', f.from || f.to ? `配布期間：${(f.from || '').replace(/-/g, '/')} ～ ${(f.to || '').replace(/-/g, '/')}` : ''].filter(Boolean).join('　／　');
     g.fillText(info, 8 * MM, 15 * MM);
     if (x.adj) { g.fillStyle = '#B45309'; g.font = font(3.2 * MM); g.fillText(`※ ${x.adj.label} は −${fmt(x.adj.amount)}部 調整（${fmt(x.adj.copies)}→${fmt(x.adj.copies - x.adj.amount)}部）`, W / 2, 15 * MM); }
-    if (noMapSel.length) { g.fillStyle = '#B45309'; g.font = font(3.2 * MM); g.fillText('※ 地図に場所がない区画も選択：' + noMapSel.map(a => a.group + a.code + '（' + fmt(q[a.key]) + '部）').join('・'), 8 * MM, H - 10 * MM); }
+    if (notes.length) drawNotes(g,mapW,head+mapH+2*MM);
     g.fillStyle = '#6B7280'; g.font = font(2.6 * MM); g.fillText('地図：国土地理院　区画の境目は実際と数十メートルずれることがあります', 8 * MM, H - 5 * MM);
     return cv;
   }

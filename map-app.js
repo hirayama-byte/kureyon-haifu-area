@@ -34,12 +34,13 @@
   let rows = {};    // key -> 一覧の行
 
   const groupOf = a => AREA.groups.find(g => g.id === a.group);
-  const labelOf = a => `${groupOf(a).title} ${a.code}`;
+  const displayCode = a => a.extra ? window.HaifuLabel.tableLabel(a).trim()+'（地図なし）' : a.code;
+  const labelOf = a => `${groupOf(a).title} ${displayCode(a)}`;
   // 地名が「祖父江7」のように番号と同じなら、地名は重ねて出さない
   const nameOf = a => (a.name === a.group + a.code ? '' : a.name);
   // 地図に出す呼び名: 一覧の地名に番号が入っていれば地名（北方1 など）、なければ番号（label.js）
   const shortOf = window.HaifuLabel.mapLabel;
-  const tableLabel = a => (a.course ? a.code : window.HaifuLabel.tableLabel(a)); // コースは町名が長いので番号だけ
+  const tableLabel = a => a.extra ? displayCode(a) : (a.course ? a.code : window.HaifuLabel.tableLabel(a)); // コースは町名が長いので番号だけ
 
   // ---- エリア ----
   function buildAreaTabs() {
@@ -69,14 +70,14 @@
     if (AREA.courses) { setArea(AREA.id); update(); } else { buildMap(); repaintAll(); }
   }
   function loadGeo() {
-    loadOnce('geo', 'data/other-geo.js?v=20261224', () => {
+    loadOnce('geo', 'data/other-geo.js?v=2026122402', () => {
       const geo = window.HAIFU_OTHER_GEO;
       if (geo) for (const sheet of sheets) for (const a of sheet.areas) Object.assign(a, geo[a.url]);
       return !!geo;
     });
   }
   function loadCourses(sheet) {
-    loadOnce('nagoya', 'data/other-nagoya.js?v=20261224', () => {
+    loadOnce('nagoya', 'data/other-nagoya.js?v=2026122402', () => {
       const data = window.HAIFU_OTHER_NAGOYA;
       if (!data) return false;
       for (const g of sheet.groups) {
@@ -415,8 +416,11 @@
           const details = isMags()
             ? `<small>${[a.note, a.partial].filter(Boolean).join('／')}</small></td><td>${a.cities.join('・')}`
             : a.noMap ? '<span class="no-map">地図なし</span>' : '';
-          tr.innerHTML = `<td class="c-chk"><input type="checkbox" aria-label="${labelOf(a)} ${a.name}"></td>` +
-            `<td class="c-no">${a.code}</td><td>${a.name}${details}</td><td class="c-num">${fmt(a.copies)}</td>`;
+          tr.innerHTML = `<td class="c-chk"><input type="checkbox"></td>` +
+            `<td class="c-no"></td><td>${details}</td><td class="c-num">${fmt(a.copies)}</td>`;
+          tr.cells[1].textContent=a.code;
+          tr.cells[2].prepend(a.name);
+          tr.querySelector('input').setAttribute('aria-label',labelOf(a)+' '+a.name);
           tr.addEventListener('click', e => { if (e.target.tagName !== 'INPUT') toggle(a.key); });
           tr.querySelector('input').addEventListener('change', () => toggle(a.key));
           tb.appendChild(tr);
@@ -656,21 +660,21 @@
         const amount = unit == null ? '要確認' : `${unit}円＝${yen(subtotal)}`;
         if (AREA.courses) {
           const all = list.length === a.count;
-          lines.push(`${a.name}：${all ? `全${a.count}コース（` : `${list.map(c => c.code).join('・')}（${list.length}コース・`}${fmt(qty)}部） × ${amount}${a.up != null ? '（手動）' : ''}`);
+          lines.push(`${a.name}：${all ? `全${a.count}コース（` : `${list.map(displayCode).join('・')}（${list.length}コース・`}${fmt(qty)}部） × ${amount}${a.up != null ? '（手動）' : ''}`);
           continue;
         }
         lines.push(`${a.name}（${a.cities.join('・')}）：${fmt(qty)}部 × ${amount}${a.up != null ? '（手動）' : ''}`);
         if (a.partial) lines.push('※' + a.partial);
         if (warning) lines.push('※' + warning);
       }
-      if (r.adj.amount) lines.push(`※${r.adj.area.code}は${fmt(r.adj.amount)}部減らして配布（${fmt(r.adj.area.copies)}→${fmt(r.adj.area.copies - r.adj.amount)}部）`);
+      if (r.adj.amount) lines.push(`※${displayCode(r.adj.area)}は${fmt(r.adj.amount)}部減らして配布（${fmt(r.adj.area.copies)}→${fmt(r.adj.area.copies - r.adj.amount)}部）`);
       lines.push(`合計：${fmt(r.total)}部　チラシ${r.size}`, `配布料金：${yen(r.fee)}（税別）`);
       return lines.join('\n');
     }
     for (const g of AREA.groups) {
       const l = r.list.filter(a => a.group === g.id);
       if (!l.length) continue;
-      lines.push(`${g.title}：${l.map(a => a.code).join('・')}（${l.length}区画・${fmt(l.reduce((s, a) => s + a.copies, 0))}部）`);
+      lines.push(`${g.title}：${l.map(displayCode).join('・')}（${l.length}区画・${fmt(l.reduce((s, a) => s + a.copies, 0))}部）`);
     }
     if (r.adj.amount) lines.push(`調整：${labelOf(r.adj.area)} −${fmt(r.adj.amount)}部（${fmt(r.adj.area.copies)}→${fmt(r.adj.area.copies - r.adj.amount)}部）`);
     lines.push(`合計：${fmt(r.total)}部${r.adj.amount ? `（選択の合計 ${fmt(r.rawTotal)}部から調整）` : ''}`);
@@ -747,7 +751,14 @@
   }
   function redraw() {
     const before = AREA.version;
-    AREAS.forEach(Copies.apply);
+    for (const area of AREAS) {
+      const previous=area.areas.filter(a=>a.extra);
+      Copies.apply(area);
+      for (const a of previous) if (!area.areas.some(b=>b.key===a.key)) {
+        selectedBy[area.id]?.delete(a.key);
+        X.remove(area.id,a.key);
+      }
+    }
     if (before === AREA.version) return;
     showSource();
     hideTip();
@@ -762,10 +773,18 @@
     while (geoState.nagoya==='loading') await new Promise(resolve=>setTimeout(resolve,100));
     if (!sheet.areas.length) throw Error('コースを読み込めません。ページを開き直してください');
   }
-  AREAS.forEach(Copies.apply);
-  init();
-  if (Copies.enabled) {
-    const ready = Copies.refresh().then(redraw).catch(()=>{});
+  async function start() {
+    // 追加区画・誌全体の共有は最新の構成が分かるまでハッシュを読み書きしない。
+    const params=new URLSearchParams(location.hash.slice(1));
+    const wait=Copies.enabled && (params.get('sel')||'').split(',').some(t=>
+      /^x\d+$/.test(t) || (params.get('area')==='other-nagoya' && /^n\d+$/.test(t)));
+    const ready=Copies.enabled ? Copies.refresh().catch(()=>{}) : Promise.resolve();
+    if (wait) await ready;
+    AREAS.forEach(Copies.apply);
+    init();
+    if (!Copies.enabled) return;
+    if (!wait) ready.then(redraw);
     if (!window.HAIFU_AGENCY) window.HaifuUpdater(AREAS,()=>AREA,ensureCourses,redraw,ready);
   }
+  start();
 })();

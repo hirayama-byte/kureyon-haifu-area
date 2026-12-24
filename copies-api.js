@@ -22,14 +22,26 @@ window.HaifuCopies = (() => {
         /\d{4}\/\d+\/\d+更新/.test(source) ? source.replace(/\d{4}\/\d+\/\d+更新/,day.join('/')+'更新') :
         source+'・'+day.join('/')+'更新';
     }
+    area.nextX = entry?.nextX || 1;
+    if (area.courses && !area.areas.length) return;
+    if (!area.other || area.courses) {
+      area.areas = area.areas.filter(a=>!a.extra);
+      for (const {url,code,name,group} of entry?.extras || []) {
+        if (!/^x[1-9][0-9]{0,3}$/.test(url) || !area.groups.some(g=>g.id===group)) continue;
+        area.areas.push({key:url,url,code,name,group,copies:0,polys:[],label:null,noMap:true,extra:true,
+          ...(area.courses?{course:true}:{})});
+      }
+    }
     for (const a of area.areas) {
       if (!initial.has(a)) initial.set(a,a.copies);
       const n = entry?.copies?.[a.url];
       a.copies = Number.isInteger(n) && n>=0 && n<=500000 ? n : initial.get(a);
       if (a.qty && a.qty>=a.copies) a.qty=null;
     }
-    if (area.courses && area.areas.length) for (const g of area.groups)
+    if (area.courses && area.areas.length) for (const g of area.groups) {
+      g.count=area.areas.filter(c=>c.group===g.id).length;
       g.copies = area.areas.reduce((s,c)=>s+(c.group===g.id?c.copies:0),0);
+    }
   }
   function cache(next) {
     data = next;
@@ -70,15 +82,15 @@ window.HaifuCopies = (() => {
   async function post(body) {
     const result = await request({...body,cid:deviceId()});
     if (result.copies) {
-      const {ver,date,at,copies} = result;
-      cache({...data,[body.area]:{ver,date,at,copies}});
+      const {ver,date,at,copies,extras,nextX} = result;
+      cache({...data,[body.area]:{ver,date,at,copies,extras,nextX}});
     }
     return result;
   }
   // サイトに元から入っている部数と、その日付（最初の更新の前に戻すとき用）
   const original = area => ({
     date:dateOf(initial.get(area)||area.source),
-    copies:Object.fromEntries(area.areas.map(a=>[a.url,initial.has(a)?initial.get(a):a.copies]))
+    copies:Object.fromEntries(area.areas.filter(a=>!a.extra).map(a=>[a.url,initial.has(a)?initial.get(a):a.copies]))
   });
   // 出典の文から日付を読む（2026.6.30／2026/12/18／2026年12月号）
   function dateOf(source) {
