@@ -39,7 +39,7 @@
         <input type="checkbox" class="saved-check" aria-label="まとめて削除する対象に選ぶ">
         <div class="saved-main">
           <input class="saved-memo" value="${esc(x.memo)}" placeholder="メモ（クライアント名など）" aria-label="メモ">
-          <p class="saved-sum${x.magDetails ? ' mag-sum' : ''}"><b>${esc(x.areaTitle)}</b> ${x.sel.length}${x.magDetails ? '誌' : '区画'}・<b>${fmt(x.total)}部</b>・${x.fee == null ? '要確認' : fmt(x.fee) + '円'}<span>${when}</span></p>
+          <p class="saved-sum${x.magDetails ? ' mag-sum' : ''}"><b>${esc(x.areaTitle)}</b> ${x.count ?? x.sel.length}${x.word || (x.magDetails ? '誌' : '区画')}・<b>${fmt(x.total)}部</b>・${x.fee == null ? '要確認' : fmt(x.fee) + '円'}<span>${when}</span></p>
         </div>
         <div class="saved-btns">
           <button type="button" data-act="open" title="この内容を地図に戻す">開く</button>
@@ -93,8 +93,17 @@
     if (ok) fillForm(); else { $('orderPass').value = ''; setTimeout(() => $('orderPass').focus(), 50); }
     dlg.showModal();
   }
+  function currentOrder() {
+    const x = { ...current };
+    const area = (window.HAIFU_GEO || []).find(a => a.id === x.areaId);
+    if (area?.version && x.adj) {
+      const a = area.areas.find(a => a.url === x.adj.url);
+      x.adj = a?.copies ? { ...x.adj, copies: a.copies, amount: Math.min(a.copies, x.adj.amount) } : null;
+    }
+    return x;
+  }
   function fillForm() {
-    const x = current;
+    const x = currentOrder();
     const today = new Date();
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     // 配布会社はエリアで決まる（2026-11-06 オーナー指示）: 一宮・稲沢・江南・大口・扶桑・岩倉 → ワークアシスト、それ以外の4エリア → ケイピーエス。選べるのはその1社だけ
@@ -135,7 +144,7 @@
 
   async function makePdf() {
     const btn = $('orderMake');
-    const x = current;
+    const x = currentOrder();
     const area = (window.HAIFU_GEO || []).find(a => a.id === x.areaId);
     if (!area) return;
     const form = {

@@ -17,7 +17,8 @@
   }
 
   function supports(area, size) {
-    if (!hasRates) return size !== 'A2' && !(area.id === 'other-nagoya' && size === 'B3');
+    if (area.courses && hasRates) return auto(area, null, size, false, false) != null;
+    if (!hasRates) return size !== 'A2' && !(area.courses && size === 'B3');
     return area.areas.some(a => auto(area, a, size, false, false) != null);
   }
 
@@ -39,10 +40,9 @@
   }
 
   function calc(area, list, size) {
-    const allFull = list.length === 4 && list.every(a => !a.qty);
     const items = list.map(a => {
       const qty = a.qty ?? a.copies;
-      const unit = a.up ?? auto(area, a, size, !!a.qty, allFull);
+      const unit = a.up ?? auto(area, a, size, !!a.qty, false);
       const min = rates?.star?.min ?? 5000;
       const warning = a.star && a.qty && qty < min ? window.HaifuPrice.fmt(min) + '部以上から' : '';
       const subtotal = unit == null ? null : roundFee(qty, unit);
@@ -53,5 +53,25 @@
     return { list, items, size, total, fee, adj: { amount: 0 }, fold: false, ins: false };
   }
 
-  window.HaifuOtherPrice = { calc, supports, setValue, hasRates };
+  // 名古屋市: 選んだコースを誌ごとに集計する。1コースでも欠けるか部数を減らしていればセグメント、4誌すべて全数なら最安の単価
+  function calcCourses(area, list, size, adj) {
+    const { fmt } = window.HaifuPrice;
+    const items = area.groups.map(a => {
+      const own = list.filter(c => c.group === a.id);
+      const qty = own.reduce((s, c) => s + c.copies, 0) - (adj.amount && adj.area.group === a.id ? adj.amount : 0);
+      return { a, list: own, qty, full: own.length > 0 && own.length === a.count && qty === a.copies, warning: '' };
+    });
+    const allFull = items.every(x => x.full);
+    const used = items.filter(x => x.list.length);
+    for (const x of used) {
+      x.unit = x.a.up ?? auto(area, null, size, !x.full, allFull);
+      x.subtotal = x.unit == null ? null : roundFee(x.qty, x.unit);
+      x.state = x.full ? `全${fmt(x.a.count)}コース・${allFull ? '4誌とも全数' : '全数'}` : `${x.list.length}/${x.a.count}コース・セグメント`;
+    }
+    const total = used.reduce((s, x) => s + x.qty, 0);
+    const fee = used.some(x => x.subtotal == null) ? null : used.reduce((s, x) => s + x.subtotal, 0);
+    return { list, items: used, size, total, fee, adj, fold: false, ins: false };
+  }
+
+  window.HaifuOtherPrice = { calc, calcCourses, supports, setValue, hasRates };
 })();

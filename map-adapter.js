@@ -13,17 +13,18 @@
     preview:  () => ({ color: '#0F766E', weight: 2.5, opacity: 1, fillColor: '#14B8A6', fillOpacity: 0.3, dashArray: '6 4' })
   };
 
-  function create(el, other = false) {
+  // wide: 県全体まで引けるようにする／alwaysLabels: 引いた状態でも名前を出す（誌の数が少ないとき）
+  function create(el, { wide = false, alwaysLabels = false } = {}) {
     const map = L.map(el, { zoomSnap: 0.25, zoomControl: true, attributionControl: true, tap: true, preferCanvas: !window.HAIFU_FORCE_SVG }); // canvas: 区画が多くても動きが軽い（2026-11-03）
     L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
-      maxZoom: 18, minZoom: other ? 7 : 10,
+      maxZoom: 18, minZoom: wide ? 7 : 10,
       attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>'
     }).addTo(map);
     const labels = L.layerGroup().addTo(map);
     let labelsOn = true;
     // 引いた状態では番号が重なるので、拡大したときだけ番号を出す
     const syncLabels = () => {
-      const show = labelsOn && (other || map.getZoom() >= 14);
+      const show = labelsOn && (alwaysLabels || map.getZoom() >= 14);
       if (show && !map.hasLayer(labels)) labels.addTo(map);
       if (!show && map.hasLayer(labels)) labels.remove();
     };
@@ -71,7 +72,7 @@
       fitAll() {
         const b = zones.reduce((acc, z) => (acc ? acc.extend(z.bounds()) : L.latLngBounds(z.bounds().getSouthWest(), z.bounds().getNorthEast())), null);
         if (b) map.fitBounds(b, { padding: [10, 10] });
-        else if (other) map.setView([35.13, 136.92], 11);
+        else if (wide) map.setView([35.13, 136.92], 11);
         syncLabels();
       },
       panTo(lat, lng, zoom) { map.setView([lat, lng], zoom || 16); },
