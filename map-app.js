@@ -43,18 +43,35 @@
   const tableLabel = a => a.extra ? displayCode(a) : (a.course ? a.code : window.HaifuLabel.tableLabel(a)); // コースは町名が長いので番号だけ
 
   // ---- エリア ----
+  const tabDates=new Map();
+  function refreshDates() {
+    for(const [area,node] of tabDates) {
+      const labels=Copies.labels(area);
+      node.textContent=labels?.tab||'';
+      node.parentElement.setAttribute('aria-label',labels?.aria||area.title);
+    }
+  }
   function buildAreaTabs() {
     const nav = $('areaTabs');
     nav.innerHTML = '';
     for (const ar of [...AREAS, { id: 'other', title: 'その他' }]) {
       const b = document.createElement('button');
-      b.type = 'button'; b.textContent = ar.title; b.dataset.area = ar.id;
+      b.type = 'button'; b.dataset.area = ar.id;
+      const title=document.createElement('span');
+      title.textContent=ar.title;
+      b.append(title);
+      if(ar.id!=='other') {
+        const date=document.createElement('small');
+        tabDates.set(ar,date);
+        b.append(date);
+      }
       b.addEventListener('click', () => {
         const id = ar.id === 'other' ? lastSheet : ar.id;
         if (id !== AREA.id) { setArea(id); update(); }
       });
       (ar.other ? $('otherTabs') : nav).appendChild(b);
     }
+    refreshDates();
   }
   // 大きいデータは、使うエリアを最初に開いたときだけ読み込む
   function loadOnce(name, file, done) {
@@ -70,14 +87,14 @@
     if (AREA.courses) { setArea(AREA.id); update(); } else { buildMap(); repaintAll(); }
   }
   function loadGeo() {
-    loadOnce('geo', 'data/other-geo.js?v=2026122402', () => {
+    loadOnce('geo', 'data/other-geo.js?v=2026122403', () => {
       const geo = window.HAIFU_OTHER_GEO;
       if (geo) for (const sheet of sheets) for (const a of sheet.areas) Object.assign(a, geo[a.url]);
       return !!geo;
     });
   }
   function loadCourses(sheet) {
-    loadOnce('nagoya', 'data/other-nagoya.js?v=2026122402', () => {
+    loadOnce('nagoya', 'data/other-nagoya.js?v=2026122403', () => {
       const data = window.HAIFU_OTHER_NAGOYA;
       if (!data) return false;
       for (const g of sheet.groups) {
@@ -747,7 +764,7 @@
   const originalStamp = stamp.textContent;
   function showSource() {
     $('source').textContent = AREA.source;
-    stamp.textContent = AREA.asOf ? AREA.asOf.split('-').map(Number).join('.')+'更新' : originalStamp;
+    stamp.textContent = Copies.labels(AREA)?.heading || originalStamp;
   }
   function redraw() {
     const before = AREA.version;
@@ -759,8 +776,9 @@
         X.remove(area.id,a.key);
       }
     }
-    if (before === AREA.version) return;
+    refreshDates();
     showSource();
+    if (before === AREA.version) return;
     hideTip();
     $('magRows').removeAttribute('data-keys');
     buildTables();

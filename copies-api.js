@@ -14,7 +14,7 @@ window.HaifuCopies = (() => {
     const source = initial.get(area);
     area.source = source;
     area.version = entry?.ver || 0;
-    area.asOf = entry?.date || '';
+    area.asOf = valid(entry?.date) ? entry.date : '';
     if (area.asOf) {
       const day = area.asOf.split('-').map(Number);
       area.source = !area.other ? source.replace(/\d{4}\.\d+\.\d+/,day.join('.')) :
@@ -93,9 +93,29 @@ window.HaifuCopies = (() => {
     copies:Object.fromEntries(area.areas.filter(a=>!a.extra).map(a=>[a.url,initial.has(a)?initial.get(a):a.copies]))
   });
   // 出典の文から日付を読む（2026.6.30／2026/12/18／2026年12月号）
-  function dateOf(source) {
-    const m=/(\d{4})[.\/年](\d{1,2})(?:[.\/月](\d{1,2}))?/.exec(source);
-    return m?[m[1],m[2],m[3]||'1'].map(x=>x.padStart(2,'0')).join('-'):'';
+  function valid(s) {
+    return typeof s==='string' && /^\d{4}-\d\d-\d\d$/.test(s) &&
+      Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
   }
-  return {enabled:!!url,apply,refresh,post,original,dateOf};
+  function sourceDate(source) {
+    const dates=[...String(source).matchAll(/(\d{4})[./年-](\d{1,2})(?:[./月-](\d{1,2}))?(?![\d./-])日?(更新)?/g)];
+    const m=dates.find(x=>x[4])||dates[0];
+    if(!m) return {};
+    const date=[m[1],m[2],m[3]||'1'].map(x=>x.padStart(2,'0')).join('-');
+    return valid(date)?{date,monthly:!m[3]}:{};
+  }
+  const dateOf=source=>sourceDate(source).date||'';
+  function labels(area,year=new Date(Date.now()+32400000).getUTCFullYear()) {
+    const {date,monthly}=area.asOf?{date:area.asOf}:sourceDate(initial.get(area)??area.source);
+    if(!valid(date)) return null;
+    const [y,m,d]=date.split('-').map(Number);
+    const short=monthly?m+'月':m+'/'+d;
+    const spoken=m+'月'+(monthly?'':d+'日');
+    return {
+      tab:(y===year?short:y+'/'+m+(monthly?'':'/'+d))+'更新',
+      aria:area.title+'（'+(y===year?'':y+'年')+spoken+'更新）',
+      heading:area.title+'：'+(monthly?y+'年'+spoken:[y,m,d].join('.'))+'更新'
+    };
+  }
+  return {enabled:!!url,apply,refresh,post,original,dateOf,labels};
 })();

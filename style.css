@@ -459,8 +459,36 @@ tbody tr.selected { background: #FFEDD5; }
 .copies-dialog .order-pass button { margin: 0; flex-shrink: 0; }
 .copies-drop { border: 1px dashed var(--teal); padding: 4px 12px; background: #f0fdfa; border-radius: 10px; }
 .copies-warn { color: #92400e; background: #fffbeb; padding: 6px; }
-.copies-list { max-height: 32vh; overflow: auto; font-variant-numeric: tabular-nums; }
-.copies-list p { border-bottom: 1px solid var(--line); padding: 6px; margin: 0; }
+.copies-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 14px 0 6px; }
+.copies-head h3 { margin: 0; }
+.copies-dialog .copies-head button { padding: 3px 12px; font-size: 12px; white-space: nowrap; }
+.copies-list { max-height: 52vh; overflow: auto; font-variant-numeric: tabular-nums; }
+.area-tabs small:not(:empty) { display: block; font-size: 11px; line-height: 1.35; color: inherit; font-weight: 500; }
+.copies-dialog { width: min(760px, calc(100vw - 24px)); }
+.copies-dialog button + button { margin-left: 6px; }
+.copies-list table { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.copies-list tr { cursor: default; }
+.copies-list th { position: sticky; top: 0; background: #e2e8f0; color: #334155; }
+.copies-list tbody tr:nth-child(even) { background: #f1f5f9; }
+.copies-list tfoot { background: #e2e8f0; font-weight: bold; }
+.copies-list :is(td,th) { text-align: right; vertical-align: top; }
+.copies-list :is(td,th):first-child, .copies-diff :is(td,th):nth-child(2) { text-align: left; }
+.copies-diff th:first-child { width: 15%; }
+.copies-diff th:nth-child(2) { width: 29%; }
+.copies-diff .gain { color: #1557ad; }
+.copies-diff .loss { color: #b42318; }
+.copies-diff small { display: none; }
+@media (max-width: 620px) {
+  .update-date { white-space: normal; }
+  .area-tabs button { padding: 4px 10px; font-size: 14px; }
+  .copies-dialog { padding: 12px; }
+  .copies-list table { font-size: 12px; }
+  .copies-list :is(td,th) { padding: 6px 2px; }
+  .copies-diff :is(td,th):last-child { display: none; }
+  .copies-diff small { display: block; font-size: 11px; }
+  .copies-diff th:nth-child(2) { width: 24%; }
+  .copies-diff th:nth-child(5) { width: 25%; }
+}
 .copies-dialog .copies-check { display: flex; flex-direction: row; gap: 8px; align-items: flex-start; font-weight: 700; }
 .copies-dialog .copies-check input { width: auto; flex: none; margin-top: 4px; }
 
