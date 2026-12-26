@@ -494,3 +494,49 @@ tbody tr.selected { background: #FFEDD5; }
 
 .copies-dialog h3 { margin: 16px 0 8px; line-height: 1.5; }
 .copies-dialog select { width: 100%; }
+
+/* まとめてアップ */
+dialog.copies-dialog.bulk-dialog {
+  width: min(980px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  padding-block: 0;
+  scroll-padding-block: 36px 110px;
+}
+.bulk-dialog > h2 { padding-top: 16px; }
+.bulk-dialog .bulk-list { max-height: none; overflow: visible; }
+.bulk-table th { position: sticky; top: 0; z-index: 1; }
+.bulk-dialog .order-actions {
+  position: sticky; bottom: 0; z-index: 2;
+  padding: 6px 0 12px; background: white; border-top: 1px solid var(--line);
+}
+.bulk-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bulk-chip {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
+  max-width: 100%; border: 1px solid var(--line); border-radius: 12px;
+  background: #f8fafc; padding: 4px 8px; font-size: 13px;
+}
+.bulk-chip span { min-width: 0; }
+.bulk-chip strong { color: #92400e; }
+.bulk-chip button { padding: 3px 8px; margin: 0; font-size: 12px; }
+.copies-dialog details.bulk-options { margin: 4px 0 0; padding: 0; border: 0; font-size: 12px; }
+.copies-dialog .bulk-drop { padding: 22px 16px; text-align: center; border-width: 2px; }
+.bulk-drop label { font-size: 16px; cursor: pointer; justify-items: center; }
+.bulk-nav, .copies-dialog details { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
+.copies-dialog summary { cursor: pointer; color: var(--teal); font-weight: 700; }
+.copies-list .bulk-table :is(th,td) { text-align: left; vertical-align: middle; }
+.bulk-table th:first-child { width: 6%; }
+.bulk-table th:nth-child(3) { width: 23%; }
+.bulk-table th:nth-child(6) { width: 8%; }
+.bulk-table th:last-child { width: 19%; }
+.bulk-table button { padding: 6px; max-width: 100%; white-space: normal; }
+.bulk-table input { width: 20px; height: 20px; accent-color: var(--teal); }
+.bulk-table select { font-size: 14px; }
+@media (max-width: 760px) {
+  .bulk-table, .bulk-table tbody, .bulk-table tr { display: block; }
+  .bulk-table thead { display: none; }
+  .bulk-table tr { margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+  .copies-list .bulk-table td { display: block; position: relative; padding: 7px 4px 7px 92px; min-height: 34px; font-size: 14px; }
+  .bulk-table td::before { content: attr(data-label); position: absolute; left: 2px; width: 84px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .bulk-table label { margin: 0; }
+  .copies-dialog button { max-width: 100%; white-space: normal; }
+}

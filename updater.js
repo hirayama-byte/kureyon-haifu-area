@@ -1,5 +1,7 @@
 const CopiesReview = (() => {
-  const limit=200;
+  const limit=200, totalPercent=3;
+  const signed=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('ja-JP');
+  const rate=(old,diff)=>old?signed(Math.round(diff*1000/old)/10)+'%':diff?'—':'0%';
   function changes(sheet,copies,extras=[]) {
     const previous=new Map(sheet.areas.map(a=>[a.url,a]));
     const all=[...sheet.areas,...extras.filter(x=>!previous.has(x.url))];
@@ -11,7 +13,9 @@ const CopiesReview = (() => {
       if(diff) list.push({a,old,n,diff,big:Math.abs(diff)>=limit,mark:Math.abs(diff)*10>=old*3});
     }
     list.sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff));
-    return {before,after,list,big:list.filter(c=>c.big)};
+    const delta=after-before;
+    const largeTotal=delta!==0 && Math.abs(delta)*100>=before*totalPercent;
+    return {before,after,list,largeTotal,totalRate:rate(before,delta),big:list.filter(c=>c.big)};
   }
   function resolve(sheet,{copies,added=[],missing=[]},choices,absent) {
     const all={...copies}, extras=[], used=new Set();
@@ -57,7 +61,7 @@ const CopiesReview = (() => {
   }
   // 照合結果の配列は変えず、表示する候補だけ並べ替える。
   const candidates=r=>[...r.matches].sort((a,b)=>Math.abs(a.copies-r.qty)-Math.abs(b.copies-r.qty));
-  return {changes,resolve,limit,compare,notes,candidates};
+  return {signed,rate,changes,resolve,limit,compare,notes,candidates};
 })();
 
 window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
@@ -97,7 +101,8 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
     parent.append(b);
     return b;
   }
-  function page() {
+  function page(summary=false) {
+    dlg.className='order-dlg copies-dialog'+(summary?' bulk-dialog':'');
     body.replaceChildren();
     actions.replaceChildren();
     message.textContent=busy?'処理中…':'';
@@ -143,10 +148,222 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
     await api.refresh();
     redraw();
     sheet=current();
-    edit();
+    lastReview=null; scan=null; books=[]; states=[]; wardChoices={};
+    home();
   }
+  async function loadExcel() {
+    if(!window.XLSX) await new Promise((resolve,reject)=>{
+      const script=el('script');
+      script.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      script.integrity='sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT'; // 改ざん検査。版を上げたら計算し直す
+      script.crossOrigin='anonymous';
+      script.onload=resolve;
+      script.onerror=()=>reject(Error('Excel読込機能を取得できません'));
+      document.head.append(script);
+    });
+  }
+  function remember() {
+    if(!name) throw Error('お名前を入力してください');
+    try { localStorage.setItem('haifu-updater',name); } catch (_) {}
+  }
+
+  let scan,books=[],states=[],wardChoices={},serial=0,bulkModel,lastReview;
+  async function addFiles(files) {
+    const rejected=[];
+    if(books.length<20 && files.some(f=>f.size<=10*1024*1024)) await loadExcel();
+    for(const f of files) {
+      if(books.length>=20 || f.size>10*1024*1024) {
+        rejected.push(f.name+'：'+(books.length>=20?'合計20冊までです':'1冊10MBまでです'));
+        continue;
+      }
+      const book={id:++serial,name:f.name,sheets:[]};
+      books.push(book);
+      try {
+        if(!/\.xls[xm]?$/i.test(f.name)) throw Error();
+        const X=window.XLSX, wb=X.read(await f.arrayBuffer(),{type:'array',bookVBA:false});
+        if(!wb.SheetNames.length) throw Error();
+        for(const name of wb.SheetNames) {
+          try {
+            const rows=X.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null,range:0});
+            book.sheets.push({name,rows});
+          } catch(_) { book.sheets.push({name,rows:[],error:'シートを読み込めません'}); }
+        }
+      } catch(_) { book.error='Excelを読み込めません'; }
+    }
+    if(books.some(b=>b.sheets.some(s=>CopiesParse.identify(s).id==='other-nagoya'))) {
+      try { await ensureCourses(areas.find(a=>a.courses)); } catch(e) { rejected.push(e.message); }
+    }
+    scan=null;
+    home();
+    message.textContent=rejected.join('\n');
+  }
+  function home() {
+    page(true);
+    bulkModel??=CopiesBulk(CopiesParse,CopiesReview,{...api,post:b=>api.post({...b,pass})}); // 保存のたびに、そのとき入力されているパスワードを付ける
+    body.append(el('h3','まとめてアップ　'+user.company));
+    const who=field(body,'お名前','text',name);
+    who.oninput=()=>{name=who.value.trim();};
+    const drop=el('div','','copies-drop bulk-drop');
+    const pick=field(drop,'部数表のExcelをまとめて入れてください（何冊でも・エリアは自動で見分けます）','file');
+    pick.accept='.xlsx,.xlsm,.xls';
+    pick.multiple=true;
+    pick.onchange=()=>run(()=>addFiles([...pick.files]));
+    drop.ondragover=e=>e.preventDefault();
+    drop.ondrop=e=>{e.preventDefault();run(()=>addFiles([...e.dataTransfer.files]));};
+    drop.append(el('small','複数選択・あとから追加もできます。1冊10MB、合計20冊まで'));
+    body.append(drop);
+    scan??=bulkModel.scan(areas,books,wardChoices);
+    const chips=el('div','','bulk-files');
+    body.append(chips);
+    for(const b of books) {
+      const row=el('div','','bulk-chip');
+      row.append(el('span',b.name));
+      if(!scan.usable.has(b.id)) row.append(el('strong','使えるシートがありません'));
+      button(row,'取り消す',()=>{books=books.filter(x=>x!==b);scan=null;home();});
+      chips.append(row);
+    }
+    const {groups,alternatives}=scan;
+    const unused=[...scan.unused];
+    states=[...groups].map(([a,list])=>bulkModel.select(list,states.find(s=>s.area===a)));
+    function openReview(s) {
+      lastReview=s.area;
+      sheet=s.area;
+      preview(s.input,s.file,home,s);
+    }
+    const review=states.filter(s=>s.kind==='review'||s.kind==='blocked');
+    if(states.length) {
+      const ready=states.filter(s=>s.ready).length;
+      body.append(el('h3',ready+'エリア反映できます／'+review.length+'エリア確認が必要／'+
+        (states.length-ready-review.length)+'エリア対象外'));
+      if(review.length) button(body,'次の確認へ',()=>{
+        const next=states.findIndex(x=>x.area===lastReview)+1;
+        const s=[...states.slice(next),...states.slice(0,next)].find(x=>
+          review.includes(x)&&!x.pending&&!x.ambiguous&&!x.input.errors.length);
+        if(s) openReview(s);
+        else message.textContent='一覧でシートを選ぶか、反映できない理由を確認してください';
+      });
+    }
+    function choose(parent,title,list,current,onChange) {
+      const details=el('details','','bulk-options');
+      details.open=!current;
+      details.append(el('summary',current?'別のシートに変える':'シートを選んでください'));
+      parent.append(details);
+      const sel=field(details,title,'select');
+      sel.add(new Option('選んでください',''));
+      list.forEach(c=>{
+        const total=c.input.totals.reduce((sum,t)=>sum+t.sum,0);
+        sel.add(new Option((c.date||'日付不明')+'　'+fmt(total)+'部　'+c.file,c.key));
+      });
+      sel.value=current||'';
+      sel.onchange=()=>{onChange(sel.value);home();};
+    }
+    for(const {ward,list,chosen} of alternatives)
+      choose(body,'名古屋市・旧書式の候補',list,chosen?.key,key=>{wardChoices[ward]=key;scan=null;});
+    const headers=['反映','エリア','ファイル・シート','現在日','合計（部）','変更区画','状態'];
+    const {box,rows}=table(headers,'bulk-table');
+    box.className='copies-list bulk-list';
+    if(states.length) body.append(box);
+    const selected=()=>states.filter(s=>s.ready&&s.checked);
+    const submit=button(actions,'',()=>applyBatch(selected(),review),true);
+    function count() {
+      submit.textContent='チェックした'+selected().length+'エリアを反映する';
+      submit.disabled=!selected().length;
+      submit.hidden=!states.length;
+    }
+    for(const s of states) {
+      const tr=el('tr'),cells=headers.map(h=>{
+        const td=el('td');
+        td.setAttribute('data-label',h);
+        return td;
+      });
+      const check=el('input');
+      check.type='checkbox';
+      check.setAttribute('aria-label',s.area.title+'を反映');
+      check.disabled=!s.ready;
+      check.checked=s.checked;
+      check.onchange=()=>{s.checked=check.checked;count();};
+      cells[0].append(check);
+      button(cells[1],s.area.title,()=>openReview(s)).disabled=s.pending||!!s.ambiguous;
+      if(!s.pending&&!s.ambiguous) cells[2].append(el('div',s.file));
+      if(s.list.length>1) {
+        choose(cells[2],'シートを選ぶ',s.list,s.pending?'':s.key,key=>{
+          states[states.indexOf(s)]=bulkModel.select(s.list,s,key);
+        });
+        for(const c of s.list) if(!s.pending && c.key!==s.key)
+          unused.push(c.file+'（'+(c.date||'日付不明')+'）：'+(s.manual?'別の候補を選択':
+            !c.date?'日付不明':c.date<s.date?'日付が古い':s.latest&&!c.latest?'最新部数を優先':'同じ内容'));
+      }
+      if(!s.pending&&!s.ambiguous) {
+        cells[3].textContent=bulkModel.dates(s.shown,s.day);
+        const {before,after,list}=s.diff;
+        cells[4].textContent=(s.result.complete?'':'暫定 ')+fmt(before)+' → '+fmt(after)+'（'+signed(after-before)+'）';
+        cells[5].textContent=list.length+'件';
+      }
+      cells[6].textContent=s.status;
+      if(review.includes(s)) cells[6].className='copies-warn';
+      tr.append(...cells);
+      rows.append(tr);
+    }
+    count();
+    if(unused.length) {
+      const details=el('details');
+      details.append(el('summary','使わなかったシート（'+unused.length+'件）'),...unused.map(x=>el('p',x)));
+      body.append(details);
+    }
+    const nav=el('div','','bulk-nav');
+    body.append(nav);
+    button(nav,'1エリアずつ更新',edit);
+    button(nav,'岐阜県などの部数を入力',()=>{sheet=areas.find(a=>a.id==='other-gifu');edit();});
+    button(nav,'前回の注意点',()=>historyPage(sheet,home));
+    button(nav,'前の部数に戻す',()=>{
+      remember();
+      page();
+      const sel=field(body,'エリア','select');
+      for(const a of areas) sel.add(new Option(a.title,a.id));
+      sel.value=sheet.id;
+      button(body,'履歴を開く',()=>{sheet=areas.find(a=>a.id===sel.value);return restore(home);});
+      button(actions,'戻る',home);
+    });
+  }
+  async function applyBatch(selected,review) {
+    remember();
+    const lines=selected.map(({area,diff})=>area.title+'　合計 '+signed(diff.after-diff.before)+'部（'+diff.totalRate+'）');
+    if(review.length) lines.push('', '確認が必要な'+review.length+'エリアは反映しません', ...review.map(s=>s.area.title));
+    if(!confirm('次の'+selected.length+'エリアを反映しますか？\n'+lines.join('\n'))) return;
+    const jobs=selected.map(s=>({state:s,payload:{area:s.area.id,name,base:s.base,date:s.day,file:s.file,
+      copies:s.result.copies,extras:s.result.extras,notes:s.notes||CopiesReview.notes(s.input.warnings,[])}}));
+    await send(jobs);
+  }
+  async function send(jobs) {
+    page();
+    const progress=el('h3','最新版を確認中…');
+    progress.setAttribute('role','status');
+    body.append(progress);
+    const guard=e=>{e.preventDefault();e.returnValue='';};
+    window.addEventListener('beforeunload',guard);
+    let notice;
+    try {
+      notice=await bulkModel.save(jobs,(i,n)=>{progress.textContent='反映中 '+i+'/'+n;});
+    } finally {
+      window.removeEventListener('beforeunload',guard);
+      redraw();
+    }
+    page();
+    body.append(el('h3','反映結果'));
+    if(notice) body.append(el('p',notice,'copies-warn'));
+    for(const s of states) {
+      const j=jobs.find(j=>j.state===s);
+      body.append(el('p',s.area.title+'　'+(!j?'反映しませんでした':j.saved?
+        '成功（第'+j.saved.ver+'版・'+fmt(s.diff.after)+'部）':'失敗　'+j.error)));
+    }
+    if(jobs.some(j=>!j.saved)&&!/制限中|パスワード/.test(notice||''))
+      button(body,'失敗したエリアだけもう一度試す',()=>send(jobs));
+    button(actions,'続けて更新',start);
+  }
+
   function edit() {
     page();
+    button(actions,'まとめてアップ',home);
     body.append(el('p',user.company));
     const area=field(body,'更新エリア','select');
     for(const x of areas) area.add(new Option(x.title,x.id));
@@ -154,10 +371,6 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
     const who=field(body,'お名前','text',name);
     who.oninput=()=>{ name=who.value.trim(); };
     button(body,'前回の注意点',()=>historyPage(sheet));
-    function remember() {
-      if(!name) throw Error('お名前を入力してください');
-      try { localStorage.setItem('haifu-updater',name); } catch (_) {}
-    }
     const panel=el('div'), review=el('div');
     body.append(panel,review);
     const back=()=>edit();
@@ -191,16 +404,9 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
         async function load(files) {
           review.replaceChildren();
           if(!files.length || files.length>(sheet.courses?5:1)) throw Error('ファイル数を確認してください');
+          if(files.some(f=>f.size>10*1024*1024)) throw Error('1冊10MBまでです');
           await ensureCourses(sheet);
-          if(!window.XLSX) await new Promise((resolve,reject)=>{
-            const script=el('script');
-            script.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
-            script.integrity='sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT'; // 改ざん検査。版を上げたら計算し直す
-            script.crossOrigin='anonymous';
-            script.onload=resolve;
-            script.onerror=()=>reject(Error('Excel読込機能を取得できません'));
-            document.head.append(script);
-          });
+          await loadExcel();
           const books=[];
           for(const f of files) {
             let wb;
@@ -222,48 +428,50 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
             const list=books.map(({wb,select})=>({
               name:select.value,rows:window.XLSX.utils.sheet_to_json(wb.Sheets[select.value],{header:1,raw:true,defval:null,range:0})
             }));
-            preview(CopiesParse.parse(sheet,list),files.map(f=>f.name).join('、'),back);
+            preview(CopiesParse.parse(sheet,list),books.map(({select},i)=>(files[i]||files[0]).name+'［'+select.value+'］').join('、'),back);
           },true);
         }
       }
     }
     area.onchange=choose;
     choose();
-    button(body,'前の部数に戻す',async()=>{
-      remember();
-      await ensureCourses(sheet);
-      const {history}=await post('history');
-      page();
-      body.append(el('h3',sheet.title+' の履歴'));
-      if(!history.length) body.append(el('p','履歴はありません'));
-      for(const x of history) {
-        body.append(el('p','第'+x.ver+'版　'+x.date+'現在　'+x.total.toLocaleString()+'部\n'+x.at+'　'+x.company+'　'+x.name));
-        if(x.ver!==base) button(body,'第'+x.ver+'版に戻す',async()=>{
-          if(confirm(warning(x)+sheet.title+' を第'+x.ver+'版の '+x.total+'部に戻しますか？'))
-            done(await post('restore',{ver:x.ver}));
-        });
-      }
-      if(history.length) {
-        const first=api.original(sheet), sum=Object.values(first.copies).reduce((s,n)=>s+n,0);
-        body.append(el('p','サイトに元から入っている部数　'+first.date+'　'+sum.toLocaleString()+'部'));
-        button(body,'元の部数に戻す',async()=>{
-          if(confirm(warning(first)+sheet.title+' を、サイトに元から入っている '+sum.toLocaleString()+'部に戻しますか？'))
-            done(await post('save',{copies:first.copies,date:first.date,file:'サイトに元から入っている部数',
-              notes:CopiesReview.notes([],['サイトに元から入っている部数に戻した'])}));
-        });
-      }
-      button(actions,'戻る',back);
-    });
+    button(body,'前の部数に戻す',()=>restore(back));
+  }
+  async function restore(back) {
+    base=sheet.version;
+    remember();
+    await ensureCourses(sheet);
+    const {history}=await post('history');
+    page();
+    body.append(el('h3',sheet.title+' の履歴'));
+    if(!history.length) body.append(el('p','履歴はありません'));
+    for(const x of history) {
+      body.append(el('p','第'+x.ver+'版　'+x.date+'現在　'+x.total.toLocaleString()+'部\n'+x.at+'　'+x.company+'　'+x.name));
+      if(x.ver!==base) button(body,'第'+x.ver+'版に戻す',async()=>{
+        if(confirm(warning(x)+sheet.title+' を第'+x.ver+'版の '+x.total+'部に戻しますか？'))
+          done(await post('restore',{ver:x.ver}));
+      });
+    }
+    if(history.length) {
+      const first=api.original(sheet), sum=Object.values(first.copies).reduce((s,n)=>s+n,0);
+      body.append(el('p','サイトに元から入っている部数　'+first.date+'　'+sum.toLocaleString()+'部'));
+      button(body,'元の部数に戻す',async()=>{
+        if(confirm(warning(first)+sheet.title+' を、サイトに元から入っている '+sum.toLocaleString()+'部に戻しますか？'))
+          done(await post('save',{copies:first.copies,date:first.date,file:'サイトに元から入っている部数',
+            notes:CopiesReview.notes([],['サイトに元から入っている部数に戻した'])}));
+      });
+    }
+    button(actions,'戻る',back);
   }
 
-  async function historyPage(area) {
+  async function historyPage(area,back=edit) {
     page();
     body.append(el('h3','前回の注意点'));
     const select=field(body,'エリア','select');
     for(const a of areas) select.add(new Option(a.title,a.id));
     select.value=area.id;
-    select.onchange=()=>run(()=>historyPage(areas.find(a=>a.id===select.value)));
-    button(actions,'戻る',edit);
+    select.onchange=()=>run(()=>historyPage(areas.find(a=>a.id===select.value),back));
+    button(actions,'戻る',back);
     await ensureCourses(area);
     const {history,comparison}=await post('history',{area:area.id});
     if(!history.length) return body.append(el('p','履歴はありません'));
@@ -297,8 +505,7 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
   }
 
   const fmt=n=>n.toLocaleString('ja-JP');
-  const signed=n=>(n>0?'+':n<0?'−':'')+fmt(Math.abs(n));
-  const rate=(old,diff)=>old?signed(Math.round(diff*1000/old)/10)+'%':diff?'—':'0%';
+  const {signed,rate}=CopiesReview;
   const repeated=a=>a.name===a.code || (!a.course && window.HaifuLabel?.nameHasCode(a));
   const label=a=>(repeated(a)?a.name:a.code+' '+(a.name||'地名なし'))+(a.extra?'（地図なし）':'');
   function table(headers,cls='') {
@@ -340,9 +547,10 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
     draw();
     return section;
   }
-  function renderChanges(summary,details,{before,after,list,big},complete=true) {
+  function renderChanges(summary,details,{before,after,list,big},complete=true,totalCheck) {
     const delta=after-before;
     summary.replaceChildren(el('h3',(complete?'':'暫定')+'合計 '+fmt(before)+' → '+fmt(after)+'部（'+signed(delta)+'部・'+rate(before,delta)+'）変更 '+list.length+'件'),
+      ...(totalCheck?[totalCheck]:[]),
       el('p','▲ は30%以上の増減、— は前回0部で算出不可'),
       changeTable('大きく変わった区画（200部以上）',big));
     details.replaceChildren(changeTable('そのほかの変更',list.filter(c=>!c.big)));
@@ -351,17 +559,32 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
     const n=CopiesReview.changes(sheet,copies,extras).big.length;
     return n?CopiesReview.limit+'部以上変わる区画が'+n+'件あります。\n':'';
   }
-  function preview(input,file,back) {
+  function preview(input,file,back,state) {
     const {date,errors=[],warnings=[],missing=[],added=[],totals=[]}=input;
     page();
     body.append(el('h3',sheet.title+'　'+name),el('p',file));
-    const day=field(body,'部数の現在日','date',date||new Date(Date.now()+32400000).toISOString().slice(0,10));
-    if(!date && (!sheet.other || sheet.courses)) warnings.push('現在日を読めないため、本日を仮入力しました');
+    const day=field(body,'部数の現在日','date',state?state.day:date|| (sheet.other&&!sheet.courses?new Date(Date.now()+32400000).toISOString().slice(0,10):''));
+    if(!date && (!sheet.other || sheet.courses)) body.append(el('p','現在日を入力してください','copies-warn'));
     // 今サイトに出ている部数の日付（更新がまだ無いエリアは出典の文から読む）
     const shown=sheet.asOf||api.dateOf(sheet.source);
     const old=el('p','','copies-warn');
-    const checkDate=()=>{ old.hidden=!(day.value && shown && day.value<shown); old.textContent='注意　いま表示中の部数（'+shown+'）より古い日付です。古い部数表でないか確認してください'; };
+    const checkDate=()=>{
+      old.hidden=state?!bulkModel.isOld(state,day.value):!(day.value && shown && day.value<shown);
+      old.textContent='注意　いま表示中の部数（'+shown+'）より古い日付です。古い部数表でないか確認してください';
+    };
     day.oninput=checkDate; checkDate(); body.append(old);
+    let override;
+    if(state) {
+      override=field(body,'古い部数で上書きすることを確認しました','checkbox');
+      override.parentElement.className='copies-check';
+      override.checked=!!state.override;
+      override.onchange=()=>{state.override=override.checked; sync();};
+      day.oninput=()=>{
+        checkDate();
+        state.override=override.checked=false;
+        sync();
+      };
+    }
     const summary=el('div'), details=el('div');
     body.append(summary);
     if(totals.length) {
@@ -424,10 +647,16 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
     body.append(details);
     button(actions,'戻る',back);
     let result;
-    const go=button(actions,'反映する',async()=>{
+    const go=state?button(actions,'確認して一覧に戻る',()=>{
+      state.checked=true;
+      back();
+    },true):button(actions,'反映する',async()=>{
       if(!day.value) throw Error('現在日を入力してください');
       if(!old.hidden && !confirm('いま表示中の部数（'+shown+'）より古い '+day.value+' の部数で上書きします。よろしいですか？')) return;
       if(sheet.other && !sheet.courses && warning(result) && !confirm(warning(result)+'反映しますか？')) return;
+      done(await post('save',{copies:result.copies,extras:result.extras,date:day.value,file,notes:makeNotes()}));
+    },true);
+    function makeNotes() {
       const choices=added.map((r,i)=>{
         const {action,group}=controls[i], value=action.value;
         const target=r.group||group?.value;
@@ -439,10 +668,23 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
       const decisions={keep:'前の部数のまま残した',zero:'配布なし（0部）にした',remove:'一覧から外した'};
       for(const a of missing) if(!result.used.has(a.url))
         choices.push('なくなった区画　'+label(a)+' → '+decisions[fields.get(a.url).value]);
-      const notes=CopiesReview.notes(old.hidden?warnings:[old.textContent.replace(/^注意　/,''),...warnings],choices);
-      done(await post('save',{copies:result.copies,extras:result.extras,date:day.value,file,notes}));
-    },true);
-    function render() {
+      return CopiesReview.notes(old.hidden?warnings:[old.textContent.replace(/^注意　/,''),...warnings],choices);
+    }
+    function sync() {
+      state.day=day.value;
+      override.parentElement.hidden=old.hidden;
+      bulkModel.assess(state);
+      go.disabled=!state.ready;
+      if(state.ready) state.notes=makeNotes();
+    }
+    if(state) {
+      controls.forEach(({action,group},i)=>{
+        action.value=state.choices[i].value;
+        if(group) group.value=state.choices[i].group||'';
+      });
+      for(const [url,s] of fields) s.value=state.absent[url]||'';
+    }
+    function render(initial=false) {
       const choices=controls.map(({action,group},i)=>{
         if(group) group.parentElement.hidden=action.value!=='add';
         return {value:action.value,group:added[i].group||group?.value};
@@ -464,21 +706,33 @@ window.HaifuUpdater = function (areas,current,ensureCourses,redraw,ready) {
       bulk.hidden=count<2;
       const diff=CopiesReview.changes(sheet,copies,extras);
       const {big}=diff;
-      renderChanges(summary,details,diff,complete);
       const invalid=extras.length>60 || extras.some(x=>x.code.length+x.name.length>120 || +x.url.slice(1)>9999);
-      if(invalid) summary.append(el('p','追加区画は60件まで、番号と地名は計120字まで、記号はx9999までです。','order-err'));
-      go.disabled=invalid || !!errors.length || !complete || !!big.length;
-      if(big.length) {
+      const blocked=invalid || !complete || !!errors.length;
+      const confirmations=state||{};
+      if(initial!==true) confirmations.confirmed=confirmations.totalConfirmed=false;
+      function update() {
+        if(state) sync();
+        else go.disabled=blocked || (diff.largeTotal&&!confirmations.totalConfirmed) || (!!big.length&&!confirmations.confirmed);
+      }
+      function confirmation(key,text) {
         const wrap=el('label','','copies-check'), check=el('input');
         check.type='checkbox';
-        check.disabled=invalid || !complete || !!errors.length;
-        check.onchange=()=>{go.disabled=!check.checked;};
-        wrap.append(check,'上の'+big.length+'件を確認しました');
-        summary.append(wrap);
+        check.disabled=blocked;
+        check.checked=!!confirmations[key];
+        check.onchange=()=>{confirmations[key]=check.checked; update();};
+        wrap.append(check,el('span',text));
+        return wrap;
       }
+      const totalCheck=diff.largeTotal && confirmation('totalConfirmed',
+        '合計が '+signed(diff.after-diff.before)+'部（'+diff.totalRate+'）変わることを確認しました');
+      renderChanges(summary,details,diff,complete,totalCheck);
+      if(invalid) summary.append(el('p','追加区画は60件まで、番号と地名は計120字まで、記号はx9999までです。','order-err'));
+      if(big.length) summary.append(confirmation('confirmed','上の'+big.length+'件を確認しました'));
+      if(state) Object.assign(state,{choices,absent,invalid});
+      update();
       if(!complete) details.prepend(el('p','すべて選んでから上の合計と増減を確認してください。','copies-warn'));
     }
-    render();
+    render(true);
   }
   function done(result) {
     redraw();

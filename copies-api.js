@@ -57,7 +57,7 @@ window.HaifuCopies = (() => {
         ...(body?{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(body)}:{})
       });
       result = await response.json();
-    } catch (_) { throw Error('通信できません。再送前に履歴を確認してください'); }
+    } catch (_) { throw Object.assign(Error('通信できません。再送前に履歴を確認してください'),{uncertain:true}); }
     finally { clearTimeout(timer); }
     if (!result?.ok) throw Error(result?.error || '処理できません');
     return result;
@@ -67,6 +67,7 @@ window.HaifuCopies = (() => {
     const {areas} = await request();
     if (!areas || typeof areas!=='object') throw Error('部数を取得できません');
     cache(areas);
+    return areas;
   }
   let cid;
   function deviceId() {

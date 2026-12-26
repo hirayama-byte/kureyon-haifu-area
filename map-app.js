@@ -87,14 +87,14 @@
     if (AREA.courses) { setArea(AREA.id); update(); } else { buildMap(); repaintAll(); }
   }
   function loadGeo() {
-    loadOnce('geo', 'data/other-geo.js?v=2026122403', () => {
+    loadOnce('geo', 'data/other-geo.js?v=2026122602', () => {
       const geo = window.HAIFU_OTHER_GEO;
       if (geo) for (const sheet of sheets) for (const a of sheet.areas) Object.assign(a, geo[a.url]);
       return !!geo;
     });
   }
   function loadCourses(sheet) {
-    loadOnce('nagoya', 'data/other-nagoya.js?v=2026122403', () => {
+    loadOnce('nagoya', 'data/other-nagoya.js?v=2026122602', () => {
       const data = window.HAIFU_OTHER_NAGOYA;
       if (!data) return false;
       for (const g of sheet.groups) {

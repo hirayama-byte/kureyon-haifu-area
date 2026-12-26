@@ -51,7 +51,11 @@ const CopiesParse = (() => {
       return m ? m[1]+'-'+m[2].padStart(2,'0')+'-01' : '';
     };
     const date = issue(summary);
-    if (!date || !norm(summary[0]?.join('')).includes('名古屋市同時配布エリア部数表') ||
+    const issues=new Set(sheets.map(s=>issue(s.rows)).filter(Boolean));
+    if (issues.size>1) errors.push('月号が一致しません');
+    const incomplete=sheets.some(s=>!issue(s.rows));
+    if(incomplete) warnings.push('月号を読めないシートがあります。現在日を確認してください');
+    if (!norm(summary[0]?.join('')).includes('名古屋市同時配布エリア部数表') ||
         norm(summary[3]?.join('|'))!=='エリア|コース数|部数') errors.push('名古屋市の「まとめ」と対象の月号を確認してください');
     if (sheets.length!==5 || byName.size!==5) errors.push('「まとめ」と4誌のシートが必要です');
     const lines = summary.slice(4).filter(r=>r.some(v=>norm(v)));
@@ -68,7 +72,6 @@ const CopiesParse = (() => {
         errors.push(name+'：シートまたは見出しを確認してください');
         continue;
       }
-      if (issue(rows)!==date) errors.push(name+'：月号が一致しません');
       let sum=0, count=0, total=NaN, ended=false;
       for (let i=4;i<rows.length;i++) {
         const row=rows[i];
@@ -97,7 +100,7 @@ const CopiesParse = (() => {
       grand+=sum;
     }
     check('合計',grand,grandCount);
-    return {copies,errors,warnings,...reconcile(area,copies,added,errors),totals,date};
+    return {copies,errors,warnings,...reconcile(area,copies,added,errors),totals,date:incomplete?'':date};
   }
   function parse(area,sheets) {
     if (area.courses && isMonthly(sheets.map(s=>s.name))) return monthly(area,sheets);
@@ -202,6 +205,16 @@ const CopiesParse = (() => {
     if (dates.length>1) warnings.push('区ごとに更新日が異なります。最新日を仮入力しました。'+sheets.map(s=>s.name+' '+asOf(s.rows)).join('／'));
     return {copies,errors,warnings,...reconcile(area,copies,added,errors),totals,date:dates.pop()||''};
   }
-  return {parse,preferred,isMonthly};
+  function identify({name,rows}) {
+    const top=norm(rows[0]?.join(''));
+    if (/併配.*部数表/.test(top)) {
+      const ward=Object.keys(wards).find(k=>top.includes(wards[k]));
+      if(ward) return {id:'other-nagoya',ward};
+    }
+    if(isMonthly([name])) return {id:'other-nagoya',monthly:true};
+    const ids=Object.keys(titles).filter(id=>fits(id,name)&&fits(id,top));
+    return ids.length===1?{id:ids[0]}:{};
+  }
+  return {parse,preferred,isMonthly,identify,asOf};
 })();
 if (typeof module!=='undefined') module.exports=CopiesParse;
